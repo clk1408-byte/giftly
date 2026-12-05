@@ -39,18 +39,21 @@ function setup() {
     db.members.push(first);
     save(db);
   }
-  var url = ScriptApp.getService().getUrl();
-  if (!url) {
-    Logger.log('Tabs created. Now deploy the script (Deploy → New deployment → Web app), then run setup again to get your link.');
-    return;
-  }
-  Logger.log('Your private Giftly link (keep it to yourself):\n' + inviteLink(url, first.key));
+  Logger.log(linkHelp(first));
+}
+
+function linkHelp(m) {
+  var url = ScriptApp.getService().getUrl() || '';
+  if (/\/exec$/.test(url)) return m.name + ': ' + inviteLink(url, m.key);
+  // Run from the editor, Google gives the private test address (ending /dev), which only
+  // works for you while signed in. Use the public Web app URL instead.
+  return m.name + '\'s key: ' + m.key + '\nOpen Deploy → Manage deployments, copy the Deployment ID, then your link is:\n' +
+    APP_URL + '#join=<Deployment ID>.' + m.key;
 }
 
 /** Prints everyone's private link again, in case you need to resend one. */
 function printLinks() {
-  var url = ScriptApp.getService().getUrl();
-  load().members.forEach(function (m) { if (m.active) Logger.log(m.name + ': ' + inviteLink(url, m.key)); });
+  load().members.forEach(function (m) { if (m.active) Logger.log(linkHelp(m)); });
 }
 
 function inviteLink(execUrl, key) {

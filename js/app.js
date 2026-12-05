@@ -115,6 +115,7 @@ async function boot() {
 setInterval(() => { if (document.visibilityState === 'visible' && !sheet.open && !busy && getConn()) refresh(true); }, 30000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && getConn() && !busy) refresh(true); });
 window.addEventListener('online', () => refresh(true));
+window.addEventListener('hashchange', () => { if (parseJoin(location.hash)) boot(); });
 
 // ---------------- welcome ----------------
 function renderWelcome() {

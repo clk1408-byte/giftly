@@ -23,9 +23,11 @@ You do this once, on a computer. Nobody else in the family needs to set anything
    - Google warns *"Google hasn't verified this app"*. That's normal for your own script: click **Advanced → Go to Giftly (unsafe)** → **Allow**.
      It asks to see and edit this spreadsheet (the data), and to connect to external services (for *Fill in* from store links).
 5. Back in the editor, pick **setup** in the function menu at the top (next to ▶ Run) and press **▶ Run**.
-6. The **Execution log** at the bottom shows *Your private Giftly link*. Open that link on your phone. You're in as **Christian**, the first organizer.
-   - Want a different name? Change it in the app under 👤.
-   - Lost the link? Run **printLinks** the same way.
+6. The **Execution log** at the bottom shows your key. To build your link, open **Deploy → Manage deployments** and copy the **Deployment ID** (it starts with `AKfy`). Your link is:
+   `https://clk1408-byte.github.io/giftly/#join=<Deployment ID>.<your key>`
+   Open it on your phone. You're in as **Christian**, the first organizer. Everyone else's links come from the app, so this is the only one you build by hand.
+   - (Google gives the editor a private test address ending in `/dev`, which only works for you, so the script can't print the public link itself.)
+   - Lost your link? Run **printLinks** the same way.
 
 ## 3. Invite the family
 In the app, tap 👤 → **Add a person** → enter a name → **Share…** or **Copy**, then text or email it to that person only.

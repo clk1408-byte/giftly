@@ -25,7 +25,7 @@ const logs = [];
 const sandbox = {
   console,
   SpreadsheetApp: { getActiveSpreadsheet: () => ({ setSpreadsheetTimeZone() {}, getSheetByName: n => sheets[n] || null, insertSheet: n => (sheets[n] = new Sheet(n)) }) },
-  ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/AKfyTEST123/exec' }) },
+  ScriptApp: { getService: () => ({ getUrl: () => sandbox.__url || 'https://script.google.com/macros/s/AKfyTEST123/exec' }) },
   Logger: { log: m => logs.push(m) },
   LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
   Utilities: {
@@ -74,4 +74,6 @@ r = call('nope', 'state'); assert.equal(r.ok, false); assert.equal(r.code, 401);
 // product-page parser
 const p = sandbox.parseProductPage('<title>X | Amazon.ca</title><meta property="og:image" content="//img/x.jpg"><script type="application/ld+json">{"@type":"Product","name":"Kindle Paperwhite","model":"M2L4K","offers":{"price":"159.99"}}</script>', 'https://amazon.ca/x');
 assert.equal(p.name, 'Kindle Paperwhite'); assert.equal(p.price, '159.99'); assert.equal(p.model, 'M2L4K'); assert.equal(p.image, 'https://img/x.jpg');
+sandbox.__url = 'https://script.google.com/macros/s/AKfyDEV/dev'; logs.length = 0; sandbox.printLinks();
+assert.ok(/Deployment ID/.test(logs[0]) && !/AKfyDEV/.test(logs.join('')), 'dev URL must not be used in links');
 console.log('Server tests passed.');
