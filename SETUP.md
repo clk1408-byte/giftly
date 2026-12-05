@@ -33,7 +33,7 @@ In the app, tap 👤 → **Add a person** → enter a name → **Share…** or *
   - **iPhone (Safari):** Share → **Add to Home Screen**
   - **Android (Chrome):** ⋮ → **Install app**
 - Someone got a new phone, or a link went to the wrong person? Open that person in 👤 → **Make a new link**. The old one stops working.
-- Make Tami an organizer too (👤 → Tami → Organizer) so she can add her family and reveal occasions.
+- Make Tami an organizer too (👤 → Tami → Organizer) so she can add her family and manage occasions.
 
 ## 4. Make the first occasion
 Tap the title at the top → **+ New occasion** → **Christmas** (fills in the name and Dec 25, for everyone) → Create. Everyone can start their lists.
@@ -44,6 +44,6 @@ Tap the title at the top → **+ New occasion** → **Christmas** (fills in the 
 - **Run the tests:** `node tests/core.test.js && node tests/server.test.js`
 
 ## Good to know
-- All the data lives in the Google Sheet in your Drive: tabs **People**, **Occasions**, **Items**, plus a hidden **Purchases (spoilers)** tab. Don't edit or peek. 🙂
+- All the data lives in the Google Sheet in your Drive: tabs **People**, **Occasions** and **Items**, plus hidden tabs **Purchases (spoilers)**, **Group shares (spoilers)** and **Budgets (private)**. Don't edit or peek. 🙂
 - The *People* tab holds everyone's secret keys. Don't share the Sheet with anyone.
 - Apps Script is free. A family this size uses a tiny fraction of the daily limits.

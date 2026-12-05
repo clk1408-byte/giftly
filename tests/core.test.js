@@ -1,5 +1,5 @@
 // Run: node tests/core.test.js
-// Checks the secrecy rules: the person receiving must never see what's been bought.
+// Checks the secrecy rules (the person receiving never sees what's been bought), group gifts and budgets.
 const assert = require('assert');
 const C = require('../js/core.js');
 
@@ -11,24 +11,34 @@ function setup() {
   const db = C.emptyDb();
   db.members.push({ id: 'chris', name: 'Christian', key: 'kc', role: 'organizer', active: true });
   const c = ctx();
-  const tami = C.apply(db, 'chris', 'addMember', { name: 'Tami' }, c);
-  const dylan = C.apply(db, 'chris', 'addMember', { name: 'Dylan' }, c);
+  const tami = C.apply(db, 'chris', 'addMember', { name: 'Tami' }, c).id;
+  const dylan = C.apply(db, 'chris', 'addMember', { name: 'Dylan' }, c).id;
+  const jess = C.apply(db, 'chris', 'addMember', { name: 'Jess' }, c).id;
   const ev = C.apply(db, 'chris', 'createEvent', { name: 'Christmas 2026', type: 'christmas', date: '2026-12-25' }, c).id;
-  return { db, tami: tami.id, dylan: dylan.id, ev, c };
+  return { db, tami, dylan, jess, ev, c };
 }
 function test(name, fn) { fn(); console.log('ok  ' + name); }
 const view = (db, who, today = '2026-12-05') => C.viewFor(db, who, today);
 const json = v => JSON.stringify(v);
+const SECRET_KEYS = ['taken', 'available', 'groups', 'mine', 'buyers', 'removed', 'offList', 'editedAfterClaim', 'addedBy'];
+function assertClean(v, owner) {
+  v.items.filter(i => i.ownerId === owner).forEach(it => SECRET_KEYS.forEach(k => assert.ok(!(k in it), 'leaked ' + k + ' on ' + it.name)));
+}
 
-test('owner sees own list but no buying info before reveal', () => {
-  const { db, tami, ev, c } = setup();
+test('owner sees own list with no buying info, before and long after the date', () => {
+  const { db, tami, dylan, ev, c } = setup();
   const id = C.apply(db, tami, 'addItem', { eventId: ev, name: 'Kindle', model: 'Paperwhite', price: '$159.99', url: 'amazon.ca/x' }, c).id;
-  C.apply(db, 'chris', 'claim', { id }, c);
-  const v = view(db, tami);
-  const it = v.items.find(i => i.id === id);
-  assert.equal(it.name, 'Kindle'); assert.equal(it.price, 159.99); assert.equal(it.url, 'https://amazon.ca/x');
-  for (const k of ['taken', 'available', 'claims', 'myQty', 'claimCount', 'removed']) assert.ok(!(k in it), 'leaked ' + k);
-  assert.ok(!json(v).includes('"buyerId"'));
+  C.apply(db, 'chris', 'claim', { id, status: 'bought', cost: 140 }, c);
+  const other = C.apply(db, tami, 'addItem', { eventId: ev, name: 'Scarf', price: 60 }, c).id;
+  C.apply(db, 'chris', 'startGroup', { itemId: other, people: [dylan] }, c);
+  for (const day of ['2026-12-05', '2026-12-25', '2027-06-01']) {
+    const v = view(db, tami, day);
+    assert.equal(v.items.length, 2);
+    assertClean(v, tami);
+    assert.ok(!/buyerId|organizerId|"people"/.test(json(v)));
+  }
+  const it = view(db, tami).items.find(i => i.id === id);
+  assert.equal(it.price, 159.99); assert.equal(it.url, 'https://amazon.ca/x');
 });
 
 test('other givers see it as taken, without the buyer by default', () => {
@@ -36,9 +46,8 @@ test('other givers see it as taken, without the buyer by default', () => {
   const id = C.apply(db, tami, 'addItem', { eventId: ev, name: 'Kindle' }, c).id;
   C.apply(db, 'chris', 'claim', { id }, c);
   const d = view(db, dylan).items.find(i => i.id === id);
-  assert.equal(d.available, 0); assert.equal(d.myQty, 0); assert.ok(!d.claims);
-  const ch = view(db, 'chris').items.find(i => i.id === id);
-  assert.equal(ch.myQty, 1);
+  assert.equal(d.available, 0); assert.equal(d.mine, null); assert.ok(!d.buyers);
+  assert.equal(view(db, 'chris').items.find(i => i.id === id).mine.status, 'planned');
   assert.throws(() => C.apply(db, dylan, 'claim', { id }, c), /just got this/);
 });
 
@@ -47,53 +56,107 @@ test('showBuyers lets givers see names, still hidden from the owner', () => {
   C.apply(db, 'chris', 'updateEvent', { id: ev, showBuyers: true }, c);
   const id = C.apply(db, tami, 'addItem', { eventId: ev, name: 'Scarf' }, c).id;
   C.apply(db, 'chris', 'claim', { id }, c);
-  assert.equal(view(db, dylan).items.find(i => i.id === id).claims[0].buyerId, 'chris');
-  assert.ok(!('claims' in view(db, tami).items.find(i => i.id === id)));
+  assert.equal(view(db, dylan).items.find(i => i.id === id).buyers[0].buyerId, 'chris');
+  assertClean(view(db, tami), tami);
 });
 
-test('off-list gifts are invisible to the owner until reveal', () => {
+test('gifts not on the list are invisible to the owner, always', () => {
   const { db, tami, dylan, ev, c } = setup();
   const id = C.apply(db, 'chris', 'addItem', { eventId: ev, ownerId: tami, name: 'Spa day' }, c).id;
   assert.ok(!view(db, tami).items.some(i => i.id === id));
+  assert.ok(!view(db, tami, '2027-01-01').items.some(i => i.id === id));
   const d = view(db, dylan).items.find(i => i.id === id);
   assert.equal(d.offList, true); assert.equal(d.available, 0); assert.ok(!d.addedBy);
   assert.equal(view(db, 'chris').items.find(i => i.id === id).addedBy, 'chris');
-  const after = view(db, tami, '2026-12-25').items.find(i => i.id === id);
-  assert.equal(after.addedBy, 'chris'); assert.equal(after.claims[0].buyerId, 'chris');
 });
 
-test('removing a bought item looks normal to the owner, buyer keeps it', () => {
+test('removing a picked item looks normal to the owner, buyer keeps it', () => {
   const { db, tami, dylan, ev, c } = setup();
-  const a = C.apply(db, tami, 'addItem', { eventId: ev, name: 'Bought one' }, c).id;
-  const b = C.apply(db, tami, 'addItem', { eventId: ev, name: 'Not bought' }, c).id;
+  const a = C.apply(db, tami, 'addItem', { eventId: ev, name: 'Picked' }, c).id;
+  const b = C.apply(db, tami, 'addItem', { eventId: ev, name: 'Not picked' }, c).id;
   C.apply(db, 'chris', 'claim', { id: a }, c);
-  const r1 = C.apply(db, tami, 'removeItem', { id: a }, c);
-  const r2 = C.apply(db, tami, 'removeItem', { id: b }, c);
-  assert.deepEqual(r1, r2);
+  assert.deepEqual(C.apply(db, tami, 'removeItem', { id: a }, c), C.apply(db, tami, 'removeItem', { id: b }, c));
   assert.ok(!view(db, tami).items.length);
   assert.ok(!view(db, dylan).items.length);
   const mine = view(db, 'chris').items.find(i => i.id === a);
-  assert.equal(mine.removed, true); assert.equal(mine.myQty, 1);
+  assert.equal(mine.removed, true); assert.ok(mine.mine);
 });
 
-test('auto reveal on the date shows everyone who bought what', () => {
-  const { db, tami, dylan, ev, c } = setup();
-  const id = C.apply(db, tami, 'addItem', { eventId: ev, name: 'Kindle' }, c).id;
-  C.apply(db, dylan, 'claim', { id, note: 'with gift card' }, c);
-  const t = view(db, tami, '2026-12-25');
-  assert.equal(t.events[0].revealed, true);
-  assert.equal(t.items[0].claims[0].buyerId, dylan);
-  assert.equal(view(db, 'chris', '2026-12-25').items[0].claims[0].buyerId, dylan);
+test('there is no reveal action any more', () => {
+  const { db, ev, c } = setup();
+  assert.throws(() => C.apply(db, 'chris', 'revealEvent', { id: ev }, c), /Unknown action/);
 });
 
-test('manual reveal is organizer-only; a recipient cannot move the date into the past', () => {
+test('planned vs bought, with the price actually paid', () => {
   const { db, tami, ev, c } = setup();
-  assert.throws(() => C.apply(db, tami, 'revealEvent', { id: ev }, c), /organizer/);
-  const bday = C.apply(db, tami, 'createEvent', { name: "Tami's birthday", type: 'birthday', date: '2027-03-02', recipients: [tami] }, c).id;
-  assert.throws(() => C.apply(db, tami, 'updateEvent', { id: bday, date: '2026-12-01' }, c), /reveal/);
-  C.apply(db, tami, 'updateEvent', { id: bday, date: '2027-03-03' }, c);
-  C.apply(db, 'chris', 'revealEvent', { id: ev }, c);
-  assert.equal(view(db, tami).events.find(e => e.id === ev).revealed, true);
+  const id = C.apply(db, tami, 'addItem', { eventId: ev, name: 'Boots', price: 200 }, c).id;
+  C.apply(db, 'chris', 'claim', { id }, c);
+  C.apply(db, 'chris', 'claim', { id, status: 'bought', cost: '$149.50' }, c);
+  const m = view(db, 'chris').items[0].mine;
+  assert.equal(m.status, 'bought'); assert.equal(m.cost, 149.5);
+});
+
+test('group gift: split evenly, join, leave, paid tracking', () => {
+  const { db, tami, dylan, jess, ev, c } = setup();
+  const id = C.apply(db, tami, 'addItem', { eventId: ev, name: 'Stand mixer', price: 100 }, c).id;
+  const g = C.apply(db, 'chris', 'startGroup', { itemId: id, people: [dylan] }, c).id;
+  let it = view(db, jess).items[0];
+  assert.equal(it.available, 0); assert.equal(it.groups.length, 1);
+  assert.deepEqual(it.groups[0].people.map(p => p.amount), [50, 50]);
+  assert.equal(it.groups[0].mine, false);
+  C.apply(db, jess, 'joinGroup', { id: g }, c);
+  it = view(db, jess).items[0];
+  assert.deepEqual(it.groups[0].people.map(p => p.amount), [33.34, 33.33, 33.33]); // organizer takes the extra cent
+  assert.equal(it.groups[0].people[0].paid, true);                                 // organizer paid the store
+  assert.throws(() => C.apply(db, dylan, 'setPaid', { id: g, memberId: jess, paid: true }, c), /organizer/);
+  C.apply(db, jess, 'setPaid', { id: g, memberId: jess, paid: true }, c);
+  C.apply(db, 'chris', 'setPaid', { id: g, memberId: dylan, paid: true }, c);
+  assert.ok(view(db, 'chris').items[0].groups[0].people.every(p => p.paid));
+  C.apply(db, jess, 'leaveGroup', { id: g }, c);
+  assert.equal(view(db, 'chris').items[0].groups[0].people.length, 2);
+  assert.throws(() => C.apply(db, tami, 'joinGroup', { id: g }, c), /own list/);
+  assert.throws(() => C.apply(db, 'chris', 'startGroup', { itemId: id, people: [tami] }, c), /own list|just got/);
+});
+
+test('group gift: custom amounts, rest split evenly, closed groups, cancel', () => {
+  const { db, tami, dylan, jess, ev, c } = setup();
+  const id = C.apply(db, tami, 'addItem', { eventId: ev, name: 'Bike', price: 500 }, c).id;
+  const g = C.apply(db, 'chris', 'startGroup', { itemId: id, people: [dylan, jess], cost: 450, amounts: { [jess]: 50 }, open: false }, c).id;
+  const ppl = view(db, 'chris').items[0].groups[0].people;
+  const by = Object.fromEntries(ppl.map(p => [p.memberId, p.amount]));
+  assert.deepEqual(by, { chris: 200, [dylan]: 200, [jess]: 50 });
+  const outsider = C.apply(db, 'chris', 'addMember', { name: 'Mark' }, c).id;
+  assert.throws(() => C.apply(db, outsider, 'joinGroup', { id: g }, c), /closed/);
+  assert.throws(() => C.apply(db, dylan, 'updateGroup', { id: g, cost: 1 }, c), /organizing/);
+  C.apply(db, 'chris', 'updateGroup', { id: g, amounts: { [jess]: null } }, c);
+  assert.deepEqual(view(db, 'chris').items[0].groups[0].people.map(p => p.amount), [150, 150, 150]);
+  C.apply(db, 'chris', 'cancelGroup', { id: g }, c);
+  assert.equal(view(db, dylan).items[0].available, 1);
+  assert.equal(db.shares.length, 0);
+});
+
+test('group gift on a gift not on the list; own pick turns into a group', () => {
+  const { db, tami, dylan, ev, c } = setup();
+  const id = C.apply(db, 'chris', 'addItem', { eventId: ev, ownerId: tami, name: 'Weekend away', price: 400 }, c).id;
+  C.apply(db, 'chris', 'startGroup', { itemId: id, people: [dylan] }, c);
+  assert.equal(db.claims.filter(x => x.itemId === id).length, 1);
+  const d = view(db, dylan).items[0];
+  assert.equal(d.groups[0].mine, true); assert.equal(d.groups[0].people[1].amount, 200);
+  assert.equal(d.addedBy, 'chris');
+  assert.ok(!view(db, tami).items.length);
+  C.apply(db, 'chris', 'cancelGroup', { id: d.groups[0].id }, c);
+  assert.ok(!db.items.some(i => i.id === id), 'off-list gift with no buyer is gone');
+});
+
+test('private budgets: only mine come back', () => {
+  const { db, tami, dylan, ev, c } = setup();
+  C.apply(db, 'chris', 'setBudget', { eventId: ev, amount: 500 }, c);
+  C.apply(db, 'chris', 'setBudget', { eventId: ev, recipientId: tami, amount: 200 }, c);
+  C.apply(db, dylan, 'setBudget', { eventId: ev, amount: 100 }, c);
+  assert.equal(view(db, 'chris').budgets.length, 2);
+  assert.equal(view(db, dylan).budgets[0].amount, 100);
+  C.apply(db, 'chris', 'setBudget', { eventId: ev, recipientId: tami, amount: '' }, c);
+  assert.equal(view(db, 'chris').budgets.length, 1);
 });
 
 test('birthday: only the birthday person can have a list', () => {
@@ -115,20 +178,20 @@ test('quantities: several people can each take one', () => {
   assert.equal(view(db, dylan).items[0].available, 2);
 });
 
-test('owner edits after a purchase are flagged to the buyer only', () => {
+test('owner edits after a pick are flagged to the buyer only', () => {
   const { db, tami, ev } = setup();
   const id = C.apply(db, tami, 'addItem', { eventId: ev, name: 'Shoes' }, ctx('2026-12-05')).id;
   C.apply(db, 'chris', 'claim', { id }, ctx('2026-12-06'));
   C.apply(db, tami, 'updateItem', { id, description: 'Size 8 please' }, ctx('2026-12-07'));
   assert.equal(view(db, 'chris').items[0].editedAfterClaim, true);
-  assert.ok(!('editedAfterClaim' in view(db, tami).items[0]));
+  assertClean(view(db, tami), tami);
 });
 
 test('keys are never in a view; deactivated links stop working; last organizer is kept', () => {
   const { db, tami, c } = setup();
   assert.ok(!json(view(db, 'chris')).includes('"key"'));
   assert.throws(() => C.apply(db, tami, 'memberLinks', {}, c), /organizer/);
-  assert.equal(C.apply(db, 'chris', 'memberLinks', {}, c).members.length, 3);
+  assert.equal(C.apply(db, 'chris', 'memberLinks', {}, c).members.length, 4);
   assert.throws(() => C.apply(db, 'chris', 'updateMember', { id: 'chris', role: 'member' }, c), /at least one organizer/);
   C.apply(db, 'chris', 'updateMember', { id: tami, active: false }, c);
   assert.throws(() => view(db, tami), /no longer active/);

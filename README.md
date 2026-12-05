@@ -2,7 +2,7 @@
 
 **Family wish lists that keep the surprise.**
 
-Everyone in the group makes a wish list for an occasion (Christmas, a birthday, anything). Everyone else can see it and tick off what they're buying, so nobody buys the same thing twice. The person receiving never sees what's been bought or by whom until the day the gifts are opened. Then everyone sees exactly who gave what.
+Everyone in the group makes a wish list for an occasion (Christmas, a birthday, anything). Everyone else can see it and tick off what they're buying, so nobody buys the same thing twice. Bigger gifts can be shared, with the cost split between whoever's in. The person receiving never sees in the app what's been bought or by whom: they find out when they open their presents.
 
 It's built for a group of about 6 to 10 people, works on iPhone and Android, installs to the home screen, and has no ads, no accounts and no tracking.
 
@@ -12,24 +12,25 @@ It's built for a group of about 6 to 10 people, works on iPhone and Android, ins
 
 | Screen | What it does |
 |---|---|
-| **My list** | Add what you'd like: name, brand/model, details (size, colour…), approximate price, how many, how much you want it, and a link. Paste a store link and tap **Fill in** to pull the name, picture and price from the page. You'll never see any purchase info here until the reveal. |
-| **Shop for** | Everyone else's lists, with how many ideas are still available. Tap **I'm getting this** and it shows as *Taken* for every other gift giver. You can also add a gift that's not on their list, so others know it's covered. |
-| **I'm giving** | Everything you've picked, per person and in total, against the suggested budget. After the reveal: a **Who gave what** table for the whole group. |
+| **My list** | Add what you'd like: name, brand/model, details (size, colour…), approximate price, how many, how much you want it, and a link. Paste a store link and tap **Fill in** to pull the name, picture and price from the page. You never see any purchase info here. |
+| **Shop for** | Everyone else's lists, with how many ideas are still available. Tap **I'm getting this** and it shows as *Taken* for every other gift giver. Or tap **Go in on it together** to start a group gift. You can also add a gift that's not on their list (alone or as a group), so others know it's covered. |
+| **Budget** | Your private budget for the occasion and per person, what you've **planned** vs **bought** (with the price you actually paid), and how much is left. Also, who owes you money for group gifts, and who you owe. |
+
+**Group gifts:** whoever starts one is the organizer: they buy it and collect the money. They pick who's in, or leave it open so others can join. The cost splits evenly, or with custom amounts (anyone without one splits the rest evenly). Paid / not paid is tracked per person: the organizer taps *Got it*, or each person taps *I've paid*.
 
 **Occasions** (tap the name at the top): Christmas includes everyone. A birthday is for one person: only they have a list, and everyone else shops. Anyone can create an occasion. Options:
-- **Reveal automatically on the date** (default). An organizer can also reveal early or hide it again.
-- **Gift givers can see who bought what.** Off by default, so givers only see *Taken*. Turn it on to make going in on a gift together easier. The person receiving still sees nothing.
-- Suggested budget, notes for everyone (time and place), archive, and copying items from an earlier list.
+- Suggested spend per person (everyone sees it), and notes for everyone (time and place).
+- **Gift givers can see who's getting what.** Off by default, so givers only see *Taken*. Group gifts always show who's in.
+- Archive, and copy items from an earlier list.
 
 ### The secrecy rules
-These are enforced on the server, so the receiving person's phone never downloads the information. Seeing it would take digging through the Google Sheet.
-- On your own list you see only what you wrote: no *taken* marks, no buyers, no extra off-list gifts.
-- If you remove an item someone already bought, it disappears for you, but the buyer keeps it (marked *taken off their list after you picked it*). The app answers exactly as it does for a normal delete.
+These are enforced on the server, so the receiving person's phone never downloads the information. There is no reveal in the app: the surprise is opening the present.
+- On your own list you see only what you wrote: no *taken* marks, buyers, group gifts or extra gifts, ever.
+- If you remove an item someone already picked, it disappears for you, but the buyer keeps it (marked *taken off their list after you picked it*). The app answers exactly as it does for a normal delete.
 - If you edit an item after someone picked it, the buyer sees *changed since you picked it*.
-- Someone receiving gifts can't move their occasion's date earlier to peek.
-- After the reveal, everyone sees everything for that occasion.
+- Budgets, prices paid and notes are private to each person.
 
-**What it can't stop:** the organizer who owns the Google Sheet can open it, and organizers can send themselves anyone's link. The purchases tab is hidden and named *Purchases (spoilers)*. Just don't open it. 😉
+**What it can't stop:** the organizer who owns the Google Sheet can open it, and organizers can send themselves anyone's link. The purchase tabs are hidden and marked *(spoilers)*. Just don't open them. 😉
 
 ## How it's built
 - **App** (this repo, GitHub Pages): plain HTML/CSS/JS, an installable web app that works offline (last loaded lists).

@@ -1,7 +1,7 @@
 // Offline support: the app opens instantly, with or without signal.
 // App files come from the cache and refresh in the background for next launch.
 // The Giftly server (Google) always goes to the network.
-const V = 'giftly-1.0.0';
+const V = 'giftly-1.1.0';
 const SHELL = ['./', './index.html', './css/styles.css', './js/app.js', './js/api.js', './js/core.js', './manifest.webmanifest',
   './icons/favicon-32.png', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png'];
 

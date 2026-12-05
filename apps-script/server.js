@@ -12,12 +12,14 @@ var TZ = 'America/Toronto';
 
 var TABLES = {
   members: { sheet: 'People', cols: ['id', 'name', 'key', 'role', 'active', 'color', 'createdAt'] },
-  events: { sheet: 'Occasions', cols: ['id', 'name', 'type', 'date', 'notes', 'recipients', 'createdBy', 'autoReveal', 'showBuyers', 'budget', 'revealed', 'revealedAt', 'archived', 'createdAt'] },
+  events: { sheet: 'Occasions', cols: ['id', 'name', 'type', 'date', 'notes', 'recipients', 'createdBy', 'showBuyers', 'budget', 'archived', 'createdAt'] },
   items: { sheet: 'Items', cols: ['id', 'eventId', 'ownerId', 'addedBy', 'name', 'model', 'description', 'price', 'url', 'image', 'priority', 'qty', 'createdAt', 'updatedAt', 'removed', 'removedAt'] },
-  claims: { sheet: 'Purchases (spoilers)', cols: ['id', 'itemId', 'buyerId', 'qty', 'note', 'at'], hidden: true }
+  claims: { sheet: 'Purchases (spoilers)', cols: ['id', 'itemId', 'buyerId', 'qty', 'note', 'at', 'status', 'cost', 'group', 'open'], hidden: true },
+  shares: { sheet: 'Group shares (spoilers)', cols: ['id', 'claimId', 'memberId', 'amount', 'paid', 'joinedAt'], hidden: true },
+  budgets: { sheet: 'Budgets (private)', cols: ['memberId', 'eventId', 'recipientId', 'amount'], hidden: true }
 };
-var BOOL = { active: 1, autoReveal: 1, showBuyers: 1, revealed: 1, archived: 1, removed: 1 };
-var NUM = { price: 1, budget: 1, priority: 1, qty: 1 };
+var BOOL = { active: 1, showBuyers: 1, archived: 1, removed: 1, group: 1, open: 1, paid: 1 };
+var NUM = { price: 1, budget: 1, priority: 1, qty: 1, cost: 1, amount: 1 };
 var LIST = { recipients: 1 };
 
 // ---------- run once from the editor ----------

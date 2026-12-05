@@ -34,7 +34,7 @@ function daysUntil(d) {
   return Math.round((new Date(d + 'T12:00:00') - new Date(S.today + 'T12:00:00')) / 864e5);
 }
 function countdown(ev) {
-  if (ev.revealed) return 'Revealed 🎉';
+  if (ev.past) return fmtDate(ev.date) + ' · past';
   const n = daysUntil(ev.date);
   if (n == null) return 'No date set';
   if (n === 1) return fmtDate(ev.date) + ' · tomorrow!';
@@ -84,7 +84,7 @@ function currentEvent() {
   let ev = S.events.find(e => e.id === ui.eventId);
   if (!ev) {
     const list = activeEvents();
-    ev = list.find(e => !e.revealed && (!e.date || e.date >= S.today)) || list[0] || null;
+    ev = list.find(e => !e.date || e.date >= S.today) || list[0] || null;
     ui.eventId = ev ? ev.id : '';
   }
   return ev;
@@ -134,7 +134,8 @@ function renderWelcome() {
     <ol class="how muted">
       <li>Everyone makes a wish list for the occasion.</li>
       <li>You tick off what you're buying for others, so nobody doubles up.</li>
-      <li>Nobody sees what's been bought for them until the big day.</li>
+      <li>Go in on bigger gifts together and split the cost.</li>
+      <li>Nobody ever sees what's been bought for them. The surprise is opening it.</li>
     </ol>
     <button class="btn ghost" id="demoBtn">Try the demo with a pretend family</button>
   </div>`;
@@ -210,39 +211,35 @@ function linkBtn(it) {
   return it.url ? `<a class="btn sm" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer" data-stop>Open link ↗</a>` : '';
 }
 
+// ---------------- money helpers ----------------
+const myGroup = it => (it.groups || []).find(g => g.mine);
+const myShare = g => { const p = g.people.find(x => x.memberId === S.me.id); return p ? p.amount || 0 : 0; };
+/** What I'm putting toward one item, and whether it's bought yet. */
+function myPart(it) {
+  if (it.mine) return { amount: it.mine.cost != null ? it.mine.cost : (it.price || 0) * it.mine.qty, status: it.mine.status, kind: 'solo' };
+  const g = myGroup(it);
+  if (g) return { amount: myShare(g), status: g.status, kind: 'group', group: g };
+  return null;
+}
+function budgetOf(evId, rid = '') { const b = (S.budgets || []).find(x => x.eventId === evId && (x.recipientId || '') === rid); return b ? b.amount : null; }
+const statusChip = s => s === 'bought' ? '<span class="chip green">Bought</span>' : '<span class="chip gold">Planned</span>';
+
 // ---------------- My list ----------------
 function renderMine(ev) {
-  const mine = itemsOf(ev.id, S.me.id);
-  const own = mine.filter(i => !i.offList);
-  const extras = mine.filter(i => i.offList);
+  const own = itemsOf(ev.id, S.me.id);
   const givers = S.members.filter(m => m.active && m.id !== S.me.id).length;
-  let h = '';
-  if (ev.revealed) {
-    h += `<div class="banner"><div class="confetti">🎉</div><div class="big" style="text-align:center">It's revealed! Here's who got you what.</div></div>`;
-  } else {
-    h += `<div class="banner"><div class="big">Your ${esc(ev.type === 'christmas' ? 'Christmas' : ev.type === 'birthday' ? 'birthday' : '')} list</div>
-      <div class="note">Shared with ${givers} ${givers === 1 ? 'person' : 'people'}. Add as much detail as you can: model, size, colour, a link.</div>
-      <div class="secret"><span>🤫</span><span>You'll never see what's been bought or by whom until ${ev.autoReveal && ev.date ? fmtDate(ev.date, true) : 'an organizer reveals it'}. Change or remove things freely: nobody's surprise gets spoiled.</span></div></div>`;
-  }
-  h += `<div class="fab-row">${ev.revealed || ev.archived ? '' : '<button class="btn primary" data-act="addItem">+ Add an item</button>'}
-    ${!ev.revealed && S.items.some(i => i.ownerId === S.me.id && i.eventId !== ev.id && !i.offList) ? '<button class="btn" data-act="copyItems">Copy from another list</button>' : ''}</div>`;
-  if (!own.length) h += `<div class="empty"><span class="em">📝</span>${ev.revealed ? 'Your list was empty.' : 'Nothing on your list yet.<br>Tap <b>Add an item</b> to start.'}</div>`;
-  h += `<div class="stack">${own.map(it => mineCard(it, ev)).join('')}</div>`;
-  if (ev.revealed && extras.length) h += `<h3>Surprises (not on your list)</h3><div class="stack">${extras.map(it => mineCard(it, ev)).join('')}</div>`;
-  view.innerHTML = h;
-}
-function mineCard(it, ev) {
-  let from = '';
-  if (ev.revealed) {
-    from = it.claims && it.claims.length
-      ? `<div class="from">🎁 From ${it.claims.map(c => esc(member(c.buyerId).name) + (c.qty > 1 ? ' ×' + c.qty : '')).join(', ')}</div>`
-      : `<div class="from" style="color:var(--mute)">Not bought this time</div>`;
-  }
-  return `<div class="card item ${ev.revealed ? '' : 'clickable'}" ${ev.revealed ? '' : `data-act="editItem" data-id="${it.id}"`}>
+  let h = `<div class="banner"><div class="big">Your ${esc(ev.type === 'christmas' ? 'Christmas ' : ev.type === 'birthday' ? 'birthday ' : '')}list</div>
+    <div class="note">Shared with ${givers} ${givers === 1 ? 'person' : 'people'}. Add as much detail as you can: model, size, colour, a link.</div>
+    <div class="secret"><span>🤫</span><span>The app never shows you what's been bought or by whom. You'll find out when you open your presents. Change or remove things freely: nobody's surprise gets spoiled.</span></div></div>`;
+  h += `<div class="fab-row">${ev.archived ? '' : '<button class="btn primary" data-act="addItem">+ Add an item</button>'}
+    ${S.items.some(i => i.ownerId === S.me.id && i.eventId !== ev.id) ? '<button class="btn" data-act="copyItems">Copy from another list</button>' : ''}</div>`;
+  if (!own.length) h += `<div class="empty"><span class="em">📝</span>Nothing on your list yet.<br>Tap <b>Add an item</b> to start.</div>`;
+  h += `<div class="stack">${own.map(it => `<div class="card item clickable" data-act="editItem" data-id="${it.id}">
     ${itemThumb(it)}
     <div class="grow"><div class="name">${esc(it.name)}</div>${it.model ? `<div class="model">${esc(it.model)}</div>` : ''}
       ${it.description ? `<div class="desc">${esc(it.description)}</div>` : ''}${itemMeta(it)}
-      ${it.url ? `<div class="actions">${linkBtn(it)}</div>` : ''}${from}</div></div>`;
+      ${it.url ? `<div class="actions">${linkBtn(it)}</div>` : ''}</div></div>`).join('')}</div>`;
+  view.innerHTML = h;
 }
 
 // ---------------- Shop for ----------------
@@ -260,117 +257,152 @@ function renderGive(ev) {
     const list = itemsOf(ev.id, id).filter(i => !i.removed);
     const onList = list.filter(i => !i.offList);
     const open = onList.filter(i => i.available > 0).length;
+    const joinable = list.filter(i => !myPart(i) && i.groups.some(g => g.open)).length;
     const covered = onList.length ? Math.round((onList.length - open) / onList.length * 100) : 0;
-    const mineCount = list.filter(i => i.myQty > 0).length;
+    const spent = list.reduce((s, i) => s + (myPart(i)?.amount || 0), 0);
     const fresh = list.filter(isNew).length;
     h += `<button class="person list-btn" data-person="${id}">${avatar(m)}
       <span class="grow"><b>${esc(m.name)}</b> ${fresh ? `<span class="chip berry">${fresh} new</span>` : ''}
-        <div class="count">${onList.length ? `${onList.length} idea${onList.length > 1 ? 's' : ''} · ${open} still available` : 'No list yet'}${mineCount ? ` · <span style="color:var(--green);font-weight:600">you: ${mineCount}</span>` : ''}</div>
+        <div class="count">${onList.length ? `${onList.length} idea${onList.length > 1 ? 's' : ''} · ${open} still available` : 'No list yet'}${joinable ? ` · ${joinable} group gift${joinable > 1 ? 's' : ''} to join` : ''}${spent ? ` · <span style="color:var(--green);font-weight:600">you: ${money(spent)}</span>` : ''}</div>
         ${onList.length ? `<div class="bar"><i style="width:${covered}%"></i></div>` : ''}</span>
       <span class="chev">›</span></button>`;
   });
   h += `</div>`;
-  if (ev.budget) h += `<p class="muted small" style="margin:12px 4px">Suggested budget: about ${money(ev.budget)} per person.</p>`;
-  if (!ev.revealed) h += `<p class="muted small" style="margin:12px 4px">When you mark something, everyone else shopping sees it as taken${ev.showBuyers ? ' (and that it was you)' : ', but not who took it'}. ${'The person receiving never sees it.'}</p>`;
+  if (ev.budget) h += `<p class="muted small" style="margin:12px 4px">Suggested spend: about ${money(ev.budget)} per person.</p>`;
+  h += `<p class="muted small" style="margin:12px 4px">When you pick something, everyone else shopping sees it as taken${ev.showBuyers ? ' (and that it was you)' : ', but not who took it'}. The person receiving never sees any of this.</p>`;
   view.innerHTML = h;
 }
 
 function renderPerson(ev, pid) {
   const m = member(pid);
   const all = itemsOf(ev.id, pid);
-  const spent = all.reduce((s, i) => s + (i.myQty ? (i.price || 0) * i.myQty : 0), 0);
-  const list = ui.hideTaken ? all.filter(i => i.available > 0 || i.myQty > 0) : all;
+  const spent = all.reduce((s, i) => s + (myPart(i)?.amount || 0), 0);
+  const pb = budgetOf(ev.id, pid);
+  const list = ui.hideTaken ? all.filter(i => i.available > 0 || myPart(i) || i.groups.some(g => g.open)) : all;
   let h = `<button class="backlink" data-act="back">‹ Everyone</button>
     <div class="row" style="margin:6px 2px 12px">${avatar(m)}<div class="grow"><h2 style="margin:0">${esc(m.name)}'s list</h2>
-    <div class="muted small">${all.filter(i => !i.offList).length} ideas${spent ? ` · you're spending ${money(spent)}` : ''}${ev.budget ? ` · budget ${money(ev.budget)}` : ''}</div></div></div>`;
-  if (!ev.revealed) h += `<label class="toggle-row"><span>Hide what's already taken</span><input type="checkbox" id="hideTaken" ${ui.hideTaken ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--plum)"></label>`;
+    <div class="muted small">${(n => n + (n === 1 ? ' idea' : ' ideas'))(all.filter(i => !i.offList).length)}${spent || pb ? ` · you: ${money(spent)}${pb ? ' of ' + money(pb) : ''}` : ''}</div></div></div>`;
+  h += `<label class="toggle-row"><span>Hide what's already taken</span><input type="checkbox" id="hideTaken" ${ui.hideTaken ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--plum)"></label>`;
   if (!all.length) h += `<div class="empty"><span class="em">📝</span>${esc(m.name)} hasn't added anything yet.</div>`;
   else if (!list.length) h += `<div class="empty"><span class="em">✅</span>Everything on ${esc(m.name)}'s list is taken.</div>`;
   h += `<div class="stack">${list.map(it => giveCard(it, ev)).join('')}</div>`;
-  if (!ev.revealed && !ev.archived) h += `<div class="fab-row"><button class="btn" data-act="addOffList" data-owner="${pid}">+ Add a gift that's not on their list</button></div>
-    <p class="muted small" style="margin:0 4px">Getting ${esc(m.name)} something else? Add it so others know. ${esc(m.name)} won't see it.</p>`;
+  if (!ev.archived) h += `<div class="fab-row"><button class="btn" data-act="addOffList" data-owner="${pid}">+ Add a gift that's not on their list</button></div>
+    <p class="muted small" style="margin:0 4px">Getting ${esc(m.name)} something else, alone or as a group? Add it so others know. ${esc(m.name)} won't see it.</p>`;
   view.innerHTML = h;
   const ht = $('#hideTaken'); if (ht) ht.onchange = e => { ui.hideTaken = e.target.checked; render(); };
   if (all.length) markSeen(ev.id, pid);
 }
 
+function groupBox(it, g) {
+  const org = g.organizerId === S.me.id;
+  const me = g.people.find(p => p.memberId === S.me.id);
+  const names = g.people.map(p => {
+    const who = p.memberId === S.me.id ? 'you' : esc(firstName(p.memberId));
+    return `<span class="gp ${p.paid ? 'paid' : ''}">${who} ${money(p.amount)}${p.paid && p.memberId !== g.organizerId ? ' ✓' : ''}</span>`;
+  }).join('');
+  let btns = '';
+  if (org) btns = `<button class="btn sm" data-act="manageGroup" data-id="${it.id}" data-g="${g.id}">Manage</button>`;
+  else if (me) btns = `${me.paid ? '' : `<button class="btn sm" data-act="paidMine" data-g="${g.id}">I've paid ${esc(firstName(g.organizerId))}</button>`}<button class="btn sm ghost" data-act="leaveGroup" data-g="${g.id}">Leave</button>`;
+  else if (g.open) btns = `<button class="btn sm green" data-act="joinGroup" data-g="${g.id}">Join (${money(g.cost / (g.people.length + 1))} each)</button>`;
+  return `<div class="group-box ${g.mine ? 'in' : ''}">
+    <div class="row" style="gap:6px;flex-wrap:wrap"><b>👥 Group gift</b>${statusChip(g.status)}<span class="muted small">by ${org ? 'you' : esc(firstName(g.organizerId))} · ${g.cost != null ? money(g.cost) : 'cost not set'}${g.open ? ' · open to join' : ''}</span></div>
+    <div class="gpeople">${names}</div>
+    ${btns ? `<div class="actions" style="margin-top:8px">${btns}</div>` : ''}</div>`;
+}
+
 function giveCard(it, ev) {
-  const mine = it.myQty > 0;
-  const taken = !mine && it.available === 0;
-  const names = it.claims && it.claims.length ? it.claims.map(c => c.buyerId === S.me.id ? 'you' : firstName(c.buyerId)).join(', ') : '';
+  const part = myPart(it);
+  const taken = !part && it.available === 0 && !it.groups.some(g => g.open);
+  const names = it.buyers && it.buyers.length ? it.buyers.map(c => c.buyerId === S.me.id ? 'you' : firstName(c.buyerId)).join(', ') : '';
   let status = '', actions = linkBtn(it);
   if (it.offList) status += `<span class="chip gold">Not on their list${it.addedBy ? ' · added by ' + (it.addedBy === S.me.id ? 'you' : esc(firstName(it.addedBy))) : ''}</span>`;
-  if (ev.revealed) {
-    status += names ? `<span class="chip green">🎁 From ${esc(names)}</span>` : `<span class="chip grey">Nobody got this</span>`;
-  } else if (mine) {
-    status += `<span class="chip green">✓ You're getting this${it.myQty > 1 ? ' ×' + it.myQty : ''}</span>`;
-    if ((it.qty || 1) > 1) status += `<span class="chip">${it.taken} of ${it.qty} taken</span>`;
-    if (it.editedAfterClaim) status += `<span class="chip berry">Changed since you picked it</span>`;
-    if (it.removed) status += `<span class="chip berry">Taken off their list after you picked it</span>`;
-    actions += `<button class="btn sm" data-act="note" data-id="${it.id}">${it.myNote ? 'Edit note' : 'Add note'}</button>
+  if (it.mine) {
+    status += `<span class="chip green">✓ You're getting this${it.mine.qty > 1 ? ' ×' + it.mine.qty : ''}</span>${statusChip(it.mine.status)}`;
+    if (it.mine.status === 'bought' && it.mine.cost != null) status += `<span class="chip">Paid ${money(it.mine.cost)}</span>`;
+    actions += `<button class="btn sm ${it.mine.status === 'bought' ? '' : 'green'}" data-act="buy" data-id="${it.id}">${it.mine.status === 'bought' ? 'Edit' : 'Mark as bought'}</button>
+      <button class="btn sm" data-act="startGroup" data-id="${it.id}">Split with others</button>
       <button class="btn sm ghost" data-act="unclaim" data-id="${it.id}">Undo</button>`;
-    if (!it.offList && it.available > 0) actions += `<button class="btn sm" data-act="claimQty" data-id="${it.id}">Change amount</button>`;
+  } else if (it.available > 0) {
+    if ((it.qty || 1) > 1) status += `<span class="chip">${it.available} of ${it.qty} still needed</span>`;
+    actions = `<button class="btn sm green" data-act="claim" data-id="${it.id}">I'm getting this</button><button class="btn sm" data-act="startGroup" data-id="${it.id}">Go in on it together</button>` + actions;
   } else if (taken) {
     status += `<span class="chip grey">Taken${names ? ' by ' + esc(names) : ''}</span>`;
-  } else {
-    if ((it.qty || 1) > 1) status += `<span class="chip">${it.available} of ${it.qty} still needed</span>`;
-    actions = `<button class="btn sm green" data-act="claim" data-id="${it.id}">I'm getting this</button>` + actions;
   }
-  return `<div class="card item ${taken && !ev.revealed ? 'taken' : ''} ${mine && !ev.revealed ? 'mineclaim' : ''} ${it.removed ? 'removed' : ''} ${it.offList && it.addedByMe && !ev.revealed ? 'clickable' : ''}" ${it.offList && it.addedByMe && !ev.revealed ? `data-act="editItem" data-id="${it.id}"` : ''}>
-    ${isNew(it) && !mine ? '<span class="newdot" title="New"></span>' : ''}
+  if (part) {
+    if (it.editedAfterClaim) status += `<span class="chip berry">Changed since you picked it</span>`;
+    if (it.removed) status += `<span class="chip berry">Taken off their list after you picked it</span>`;
+  }
+  return `<div class="card item ${taken ? 'taken' : ''} ${part ? 'mineclaim' : ''} ${it.removed ? 'removed' : ''}">
+    ${isNew(it) && !part ? '<span class="newdot" title="New"></span>' : ''}
     ${itemThumb(it)}
     <div class="grow"><div class="name">${esc(it.name)}</div>${it.model ? `<div class="model">${esc(it.model)}</div>` : ''}
       ${it.description ? `<div class="desc">${esc(it.description)}</div>` : ''}${itemMeta(it)}
       ${status ? `<div class="meta">${status}</div>` : ''}
-      ${mine && it.myNote ? `<div class="desc muted">📝 ${esc(it.myNote)}</div>` : ''}
-      ${actions ? `<div class="actions">${actions}</div>` : ''}</div></div>`;
+      ${it.mine && it.mine.note ? `<div class="desc muted">📝 ${esc(it.mine.note)}</div>` : ''}
+      ${it.groups.map(g => groupBox(it, g)).join('')}
+      ${actions ? `<div class="actions">${actions}</div>` : ''}
+      ${it.offList && it.addedByMe ? `<div class="actions"><button class="btn sm ghost" data-act="editItem" data-id="${it.id}">Edit details</button></div>` : ''}</div></div>`;
 }
 
-// ---------------- I'm giving ----------------
+// ---------------- Budget ----------------
 function renderBought(ev) {
-  const mine = S.items.filter(i => i.eventId === ev.id && i.myQty > 0);
-  const byPerson = {};
-  mine.forEach(i => (byPerson[i.ownerId] = byPerson[i.ownerId] || []).push(i));
-  const total = mine.reduce((s, i) => s + (i.price || 0) * i.myQty, 0);
-  let h = `<h2>What I'm giving</h2>`;
-  if (!mine.length) h += `<div class="empty"><span class="em">🛍️</span>You haven't marked anything yet.<br>Pick gifts from <b>Shop for</b>.</div>`;
-  Object.keys(byPerson).forEach(pid => {
-    const m = member(pid);
-    const list = byPerson[pid];
-    const sub = list.reduce((s, i) => s + (i.price || 0) * i.myQty, 0);
-    const over = ev.budget && sub > ev.budget;
-    h += `<h3 class="row" style="text-transform:none;letter-spacing:0;font-size:16px;color:var(--ink)">${avatar(m, 'sm')} <span class="grow">For ${esc(m.name)}</span>
-      <span class="${over ? 'chip berry' : 'price'}">${money(sub)}${ev.budget ? ' / ' + money(ev.budget) : ''}</span></h3>
-      <div class="card" style="overflow:hidden">${list.map(i => `<div class="list-btn" style="cursor:default">
-        <div class="grow"><b>${esc(i.name)}</b>${i.myQty > 1 ? ' ×' + i.myQty : ''}${i.model ? `<div class="muted small">${esc(i.model)}</div>` : ''}
-        ${i.myNote ? `<div class="small muted">📝 ${esc(i.myNote)}</div>` : ''}
-        ${i.removed ? '<div class="small" style="color:var(--berry)">Taken off their list after you picked it</div>' : ''}
-        ${i.editedAfterClaim ? '<div class="small" style="color:var(--berry)">Changed since you picked it</div>' : ''}</div>
-        <span class="price">${i.price != null ? money(i.price * i.myQty) : ''}</span>
-        ${ev.revealed ? '' : `<button class="btn sm ghost" data-act="unclaim" data-id="${i.id}">Undo</button>`}</div>`).join('')}</div>`;
-  });
-  if (mine.length) h += `<div class="card total" style="margin-top:14px"><span>Total</span><span>${money(total)}</span></div>`;
-  if (ev.revealed) h += matrix(ev);
-  else h += `<p class="muted small" style="margin:16px 4px">On ${ev.date && ev.autoReveal ? fmtDate(ev.date, true) : 'reveal day'}, everyone can see who gave what.</p>`;
-  view.innerHTML = h;
-}
+  const people = ev.recipients.filter(id => id !== S.me.id);
+  const mineAll = S.items.filter(i => i.eventId === ev.id && myPart(i));
+  let planned = 0, bought = 0;
+  mineAll.forEach(i => { const p = myPart(i); if (p.status === 'bought') bought += p.amount; else planned += p.amount; });
+  const total = planned + bought;
+  const budget = budgetOf(ev.id);
+  const pct = budget ? Math.min(100, Math.round(total / budget * 100)) : 0;
+  const over = budget && total > budget;
+  let h = `<h2>My budget</h2>
+    <div class="card" style="padding:14px 16px">
+      <div class="row"><div class="grow"><div class="muted small">${budget ? 'Total budget' : 'No budget set'}</div><div class="bignum">${budget ? money(budget) : '—'}</div></div>
+        <button class="btn sm" data-act="setBudget" data-r="">${budget ? 'Change' : 'Set budget'}</button></div>
+      ${budget ? `<div class="bar" style="height:10px;margin-top:10px"><i style="width:${pct}%;${over ? 'background:var(--berry)' : ''}"></i></div>` : ''}
+      <div class="stats">
+        <div><span class="muted small">Bought</span><b>${money(bought)}</b></div>
+        <div><span class="muted small">Planned</span><b>${money(planned)}</b></div>
+        <div><span class="muted small">${budget ? (over ? 'Over by' : 'Left') : 'Total'}</span><b style="${over ? 'color:var(--berry)' : ''}">${budget ? money(Math.abs(budget - total)) : money(total)}</b></div>
+      </div>
+      <div class="muted small" style="margin-top:8px">Only you see your budget.${ev.budget ? ` The suggested spend for this occasion is ${money(ev.budget)} per person.` : ''}</div>
+    </div>`;
 
-function matrix(ev) {
-  const people = S.members.filter(m => m.active);
-  const recips = ev.recipients.map(member);
-  const count = {};
-  S.items.filter(i => i.eventId === ev.id && i.claims).forEach(i => i.claims.forEach(c => {
-    const k = c.buyerId + '>' + i.ownerId; count[k] = (count[k] || 0) + c.qty;
+  // Money for group gifts
+  const owedToMe = [], iOwe = [];
+  mineAll.forEach(i => (i.groups || []).filter(g => g.mine).forEach(g => {
+    if (g.organizerId === S.me.id) g.people.filter(p => !p.paid && p.memberId !== S.me.id).forEach(p => owedToMe.push({ i, g, p }));
+    else { const me = g.people.find(p => p.memberId === S.me.id); if (me && !me.paid) iOwe.push({ i, g, p: me }); }
   }));
-  const givers = people.filter(g => recips.some(r => count[g.id + '>' + r.id]));
-  if (!givers.length) return '';
-  return `<h3>Who gave what</h3><div class="card matrix-wrap" style="padding:8px">
-    <table class="matrix"><thead><tr><th>From ↓ / To →</th>${recips.map(r => `<th>${esc(firstName(r.id))}</th>`).join('')}</tr></thead>
-    <tbody>${givers.map(g => `<tr><td>${esc(g.name)}</td>${recips.map(r => {
-      if (g.id === r.id) return '<td class="self">–</td>';
-      const n = count[g.id + '>' + r.id]; return `<td class="${n ? 'has' : ''}">${n || ''}</td>`;
-    }).join('')}</tr>`).join('')}</tbody></table></div>
-    <p class="muted small" style="margin:8px 4px">Numbers are gifts. Open a person in <b>Shop for</b> to see exactly which ones.</p>`;
+  if (owedToMe.length || iOwe.length) {
+    h += `<h3>Group gift money</h3><div class="card" style="overflow:hidden">`;
+    iOwe.forEach(({ i, g, p }) => { h += `<div class="list-btn" style="cursor:default"><div class="grow"><b>You owe ${esc(member(g.organizerId).name)} ${money(p.amount)}</b><div class="muted small">${esc(i.name)} for ${esc(member(i.ownerId).name)}</div></div>
+      <button class="btn sm" data-act="paidMine" data-g="${g.id}">I've paid</button></div>`; });
+    owedToMe.forEach(({ i, g, p }) => { h += `<div class="list-btn" style="cursor:default"><div class="grow"><b>${esc(member(p.memberId).name)} owes you ${money(p.amount)}</b><div class="muted small">${esc(i.name)} for ${esc(member(i.ownerId).name)}</div></div>
+      <button class="btn sm" data-act="markPaid" data-g="${g.id}" data-m="${p.memberId}">Got it</button></div>`; });
+    h += `</div>`;
+  }
+
+  h += `<h3>By person</h3>`;
+  if (!people.length) h += `<div class="empty">This occasion is for you, so there's no one to shop for.</div>`;
+  people.forEach(pid => {
+    const m = member(pid);
+    const list = mineAll.filter(i => i.ownerId === pid);
+    const sub = list.reduce((s, i) => s + myPart(i).amount, 0);
+    const pb = budgetOf(ev.id, pid);
+    const pover = pb && sub > pb;
+    h += `<div class="card" style="overflow:hidden;margin-bottom:10px">
+      <div class="list-btn" style="cursor:default">${avatar(m, 'sm')}<b class="grow">${esc(m.name)}</b>
+        <span class="${pover ? 'chip berry' : 'price'}">${money(sub)}${pb ? ' / ' + money(pb) : ''}</span>
+        <button class="btn sm ghost" data-act="setBudget" data-r="${pid}">${pb ? 'Budget' : 'Set budget'}</button></div>
+      ${list.map(i => { const p = myPart(i); return `<div class="list-btn" data-person-go="${pid}" style="padding-left:52px">
+        <div class="grow"><b>${esc(i.name)}</b>${p.kind === 'solo' && i.mine.qty > 1 ? ' ×' + i.mine.qty : ''}
+          <div class="muted small">${p.kind === 'group' ? `Your share of ${money(p.group.cost)} with ${p.group.people.length - 1} other${p.group.people.length > 2 ? 's' : ''}` : (i.model ? esc(i.model) : '')}</div>
+          ${i.removed ? '<div class="small" style="color:var(--berry)">Taken off their list after you picked it</div>' : ''}
+          ${i.editedAfterClaim ? '<div class="small" style="color:var(--berry)">Changed since you picked it</div>' : ''}</div>
+        ${statusChip(p.status)}<span class="price">${money(p.amount)}</span></div>`; }).join('') || `<div class="list-btn muted small" style="padding-left:52px;cursor:default">Nothing picked yet</div>`}
+    </div>`;
+  });
+  view.innerHTML = h;
 }
 
 // ---------------- sheets (bottom panels) ----------------
@@ -472,26 +504,103 @@ function copySheet() {
   });
 }
 
-function noteSheet(it) {
-  openSheet(`${head('Note to yourself')}<p class="muted small">Only you see this. Handy for where you ordered it or when it arrives.</p>
-    <form id="noteForm"><label class="f">Note<textarea name="note" maxlength="300" placeholder="e.g. Ordered on Amazon, arriving Dec 12">${esc(it.myNote || '')}</textarea></label>
-    <div class="sheet-actions"><button class="btn primary" type="submit">Save</button></div></form>`, b => {
-    b.querySelector('#noteForm').onsubmit = async e => {
+function buySheet(it) {
+  const m = it.mine;
+  const max = it.available + m.qty;
+  openSheet(`${head('Your gift for ' + esc(firstName(it.ownerId)))}
+    <p style="margin-top:0"><b>${esc(it.name)}</b>${it.model ? `<br><span class="muted small">${esc(it.model)}</span>` : ''}</p>
+    <form id="buyForm">
+      <label class="f">Status</label>
+      <div class="seg"><label><input type="radio" name="status" value="planned" ${m.status !== 'bought' ? 'checked' : ''}>Planning to buy</label><label><input type="radio" name="status" value="bought" ${m.status === 'bought' ? 'checked' : ''}>Bought ✓</label></div>
+      ${max > 1 ? `<label class="f">How many<select name="qty">${Array.from({ length: max }, (_, k) => k + 1).map(n => `<option ${n === m.qty ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
+      <label class="f">What you paid (for your budget)<input name="cost" inputmode="decimal" placeholder="${it.price != null ? money(it.price * m.qty) + ' (list price)' : '$'}" value="${m.cost ?? ''}"></label>
+      <label class="f">Note to yourself<textarea name="note" maxlength="300" placeholder="e.g. Ordered on Amazon, arriving Dec 12">${esc(m.note || '')}</textarea></label>
+      <p class="muted small">Only you see the price you paid and your note.</p>
+      <div class="sheet-actions"><button class="btn primary" type="submit">Save</button></div></form>`, b => {
+    b.querySelector('#buyForm').onsubmit = async e => {
       e.preventDefault();
-      if (await act('claim', { id: it.id, qty: it.myQty, note: e.target.note.value }, 'Note saved.')) closeSheet();
+      const f = e.target;
+      const p = { id: it.id, status: f.status.value, cost: f.cost.value, note: f.note.value };
+      if (f.qty) p.qty = +f.qty.value;
+      if (await act('claim', p, p.status === 'bought' ? 'Marked as bought.' : 'Saved.')) closeSheet();
     };
   });
 }
 
-function qtySheet(it) {
-  const max = it.available + it.myQty;
-  openSheet(`${head('How many are you getting?')}<p class="muted small">${esc(firstName(it.ownerId))} wants ${it.qty}. ${it.available + it.myQty} not taken by anyone else.</p>
-    <form id="qtyForm"><div class="seg">${Array.from({ length: max }, (_, k) => k + 1).map(n => `<label><input type="radio" name="q" value="${n}" ${n === (it.myQty || 1) ? 'checked' : ''}>${n}</label>`).join('')}</div>
-    <div class="sheet-actions"><button class="btn green" type="submit">Save</button></div></form>`, b => {
-    b.querySelector('#qtyForm').onsubmit = async e => {
-      e.preventDefault();
-      if (await act('claim', { id: it.id, qty: +e.target.q.value }, 'Got it.')) closeSheet();
+function groupSheet(it, g) {
+  const isNew = !g;
+  const owner = member(it.ownerId);
+  const givers = S.members.filter(m => m.active && m.id !== it.ownerId);
+  const cur = g ? g.people : [{ memberId: S.me.id, amount: null, custom: false, paid: true }];
+  const inIds = cur.map(p => p.memberId);
+  const custom = {}; cur.forEach(p => { if (p.custom) custom[p.memberId] = p.amount; });
+  const defCost = g ? g.cost : (it.mine && it.mine.cost != null ? it.mine.cost : (it.price != null ? it.price * (it.mine ? it.mine.qty : 1) : ''));
+  openSheet(`${head(isNew ? 'Go in on it together' : 'Group gift')}
+    <p style="margin-top:0"><b>${esc(it.name)}</b> for ${esc(owner.name)}</p>
+    <form id="gForm" autocomplete="off">
+      <label class="f">Total cost<input name="cost" inputmode="decimal" placeholder="$" value="${defCost ?? ''}"></label>
+      <label class="f">Who's in? <span style="font-weight:400">(you're buying it and collecting the money)</span></label>
+      <div class="people-picks">${givers.map(m => `<label><input type="checkbox" name="p" value="${m.id}" ${inIds.includes(m.id) ? 'checked' : ''} ${m.id === S.me.id ? 'disabled' : ''}>${esc(m.id === S.me.id ? 'You' : m.name)}</label>`).join('')}</div>
+      <label class="check"><input type="checkbox" name="open" ${!g || g.open ? 'checked' : ''}><span>Others can join<small>Everyone shopping sees it and can add themselves. The cost re-splits automatically.</small></span></label>
+      <label class="f">Split</label>
+      <div class="seg"><label><input type="radio" name="split" value="even" ${Object.keys(custom).length ? '' : 'checked'}>Evenly</label><label><input type="radio" name="split" value="custom" ${Object.keys(custom).length ? 'checked' : ''}>Custom amounts</label></div>
+      <div id="splitRows" class="card" style="margin-top:8px;overflow:hidden"></div>
+      <p class="muted small" id="splitNote"></p>
+      <label class="f">Status</label>
+      <div class="seg"><label><input type="radio" name="status" value="planned" ${!g || g.status !== 'bought' ? 'checked' : ''}>Planning to buy</label><label><input type="radio" name="status" value="bought" ${g && g.status === 'bought' ? 'checked' : ''}>Bought ✓</label></div>
+      <label class="f">Note (only you see it)<textarea name="note" maxlength="300">${esc(g ? g.note : '')}</textarea></label>
+      <div class="sheet-actions">${isNew ? '' : '<button type="button" class="btn danger" id="cancelG">Cancel group gift</button>'}<button class="btn primary" type="submit">${isNew ? 'Start group gift' : 'Save'}</button></div>
+    </form>`, b => {
+    const f = b.querySelector('#gForm');
+    const paid = {}; cur.forEach(p => { paid[p.memberId] = p.paid; });
+    const people = () => [S.me.id, ...[...f.querySelectorAll('input[name=p]:checked')].map(x => x.value).filter(x => x !== S.me.id)];
+    const draw = () => {
+      const ids = people();
+      const isCustom = f.split.value === 'custom';
+      const cost = Number(String(f.cost.value).replace(/[^0-9.]/g, '')) || 0;
+      const shares = ids.map(id => ({ memberId: id, amount: isCustom && custom[id] !== undefined && custom[id] !== '' ? custom[id] : null }));
+      const split = GiftCore.splitShares({ cost, buyerId: S.me.id }, shares);
+      b.querySelector('#splitRows').innerHTML = ids.map(id => `<div class="list-btn" style="cursor:default">${avatar(member(id), 'sm')}<span class="grow">${esc(id === S.me.id ? 'You' : member(id).name)}</span>
+        ${isCustom ? `<input class="f-input amt" data-m="${id}" inputmode="decimal" placeholder="${money(split[id])}" value="${custom[id] ?? ''}" style="width:110px;margin:0">` : `<b>${money(split[id])}</b>`}
+        ${!isNew && id !== S.me.id && inIds.includes(id) ? `<button type="button" class="btn sm ${paid[id] ? 'green' : ''}" data-paid="${id}">${paid[id] ? 'Paid ✓' : 'Not paid'}</button>` : ''}</div>`).join('');
+      const sum = ids.reduce((s, id) => s + (split[id] || 0), 0);
+      b.querySelector('#splitNote').textContent = isCustom ? (Math.abs(sum - cost) > 0.009 ? `Amounts add up to ${money(sum)}, not ${money(cost)}.` : 'Leave an amount blank to split the rest evenly.') : (ids.length < 2 ? 'Tick who\'s going in with you, or leave it open for others to join.' : '');
+      b.querySelectorAll('.amt').forEach(inp => inp.oninput = () => { custom[inp.dataset.m] = inp.value.trim(); const pos = inp.selectionStart; draw(); const again = b.querySelector(`.amt[data-m="${inp.dataset.m}"]`); again.focus(); try { again.setSelectionRange(pos, pos); } catch { /* */ } });
+      b.querySelectorAll('[data-paid]').forEach(btn => btn.onclick = async () => {
+        const id = btn.dataset.paid;
+        if (await act('setPaid', { id: g.id, memberId: id, paid: !paid[id] }, !paid[id] ? member(id).name + ' marked as paid.' : 'Marked as not paid.')) { paid[id] = !paid[id]; draw(); }
+      });
     };
+    f.querySelectorAll('input[name=p], input[name=split]').forEach(x => x.onchange = draw);
+    f.cost.oninput = draw;
+    draw();
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const ids = people();
+      if (ids.length < 2 && !f.open.checked) return toast('Pick at least one other person, or let others join.');
+      const amounts = {};
+      ids.forEach(id => { amounts[id] = f.split.value === 'custom' && custom[id] !== undefined && custom[id] !== '' ? custom[id] : null; });
+      const p = { cost: f.cost.value, people: ids.filter(x => x !== S.me.id), amounts, open: f.open.checked, status: f.status.value, note: f.note.value };
+      const ok = isNew ? await act('startGroup', Object.assign(p, { itemId: it.id }), 'Group gift started. Others see it as taken.') : await act('updateGroup', Object.assign(p, { id: g.id }), 'Saved.');
+      if (ok) closeSheet();
+    };
+    const cg = b.querySelector('#cancelG');
+    if (cg) cg.onclick = async () => {
+      if (await confirmSheet('Cancel this group gift?', `Everyone drops out and <b>${esc(it.name)}</b> becomes available again${it.offList ? ' (this gift you added will be removed)' : ''}.`, 'Cancel group gift', true)) act('cancelGroup', { id: g.id }, 'Group gift cancelled.');
+      else groupSheet(it, g);
+    };
+  });
+}
+
+function budgetSheet(rid) {
+  const ev = currentEvent();
+  const cur = budgetOf(ev.id, rid);
+  openSheet(`${head(rid ? 'Budget for ' + esc(member(rid).name) : 'My budget for ' + esc(ev.name))}
+    <p class="muted small">Only you see this. It's just to help you keep track.</p>
+    <form id="bForm"><label class="f">Amount<input name="amount" inputmode="decimal" placeholder="$" value="${cur ?? ''}"></label>
+    <div class="sheet-actions">${cur != null ? '<button type="button" class="btn" id="clearB">Clear</button>' : ''}<button class="btn primary" type="submit">Save</button></div></form>`, b => {
+    b.querySelector('#bForm').onsubmit = async e => { e.preventDefault(); if (await act('setBudget', { eventId: ev.id, recipientId: rid, amount: e.target.amount.value }, 'Budget saved.')) closeSheet(); };
+    const c = b.querySelector('#clearB'); if (c) c.onclick = async () => { if (await act('setBudget', { eventId: ev.id, recipientId: rid, amount: '' }, 'Budget cleared.')) closeSheet(); };
   });
 }
 
@@ -514,7 +623,7 @@ function occasionSheet() {
 function eventSheet(ev) {
   const isNew = !ev;
   const y = new Date().getFullYear();
-  ev = ev || { type: 'birthday', name: S.me.name + '\'s birthday', autoReveal: true, showBuyers: false, everyone: false, recipients: [S.me.id], date: '' };
+  ev = ev || { type: 'birthday', name: S.me.name + '\'s birthday', showBuyers: false, everyone: false, recipients: [S.me.id], date: '' };
   const org = S.me.role === 'organizer';
   const active = S.members.filter(m => m.active);
   openSheet(`${head(isNew ? 'New occasion' : 'Edit occasion')}
@@ -526,13 +635,11 @@ function eventSheet(ev) {
       <label class="f">Who's receiving gifts?</label>
       <div class="seg"><label><input type="radio" name="who" value="all" ${ev.everyone ? 'checked' : ''}>Everyone</label><label><input type="radio" name="who" value="some" ${ev.everyone ? '' : 'checked'}>Pick people</label></div>
       <div class="people-picks" id="picks" ${ev.everyone ? 'hidden' : ''}>${active.map(m => `<label><input type="checkbox" name="r" value="${m.id}" ${!ev.everyone && ev.recipients.includes(m.id) ? 'checked' : ''}>${esc(m.name)}</label>`).join('')}</div>
-      <label class="f">Suggested budget per person (optional)<input name="budget" inputmode="decimal" placeholder="$" value="${ev.budget ?? ''}"></label>
+      <label class="f">Suggested spend per person (optional, everyone sees it)<input name="budget" inputmode="decimal" placeholder="$" value="${ev.budget ?? ''}"></label>
       <label class="f">Notes for everyone (optional)<textarea name="notes" maxlength="500" placeholder="e.g. Gift opening at Grandma's, 10 am">${esc(ev.notes || '')}</textarea></label>
-      <label class="check"><input type="checkbox" name="autoReveal" ${ev.autoReveal ? 'checked' : ''}><span>Reveal automatically on the date<small>On that day everyone sees who bought what. Untick to have an organizer reveal it by hand.</small></span></label>
-      <label class="check"><input type="checkbox" name="showBuyers" ${ev.showBuyers ? 'checked' : ''}><span>Gift givers can see who bought what<small>Handy for going in on a gift together. The person receiving still sees nothing.</small></span></label>
+      <label class="check"><input type="checkbox" name="showBuyers" ${ev.showBuyers ? 'checked' : ''}><span>Gift givers can see who's getting what<small>Otherwise others just see "Taken". Group gifts always show who's in. The person receiving never sees any of it.</small></span></label>
       <div class="sheet-actions"><button class="btn primary" type="submit">${isNew ? 'Create' : 'Save'}</button></div>
       ${!isNew && org ? `<h3>Organizer</h3><div class="stack">
-        <button type="button" class="btn block" id="revealBtn">${ev.revealed ? 'Hide the reveal again' : '🎉 Reveal now'}</button>
         <button type="button" class="btn block" id="archBtn">${ev.archived ? 'Unarchive' : 'Archive (hide from the list)'}</button>
         <button type="button" class="btn block danger" id="delEv">Delete occasion and its lists</button></div>` : ''}
       ${!isNew && !org ? `<button type="button" class="btn block" id="archBtn" style="margin-top:14px">${ev.archived ? 'Unarchive' : 'Archive'}</button>` : ''}
@@ -550,15 +657,9 @@ function eventSheet(ev) {
       e.preventDefault();
       const recipients = f.who.value === 'all' ? [] : [...f.querySelectorAll('input[name=r]:checked')].map(x => x.value);
       if (f.who.value !== 'all' && !recipients.length) return toast('Pick who is receiving gifts.');
-      const p = { name: f.name.value, type: f.type.value, date: f.date.value, recipients, budget: f.budget.value, notes: f.notes.value, autoReveal: f.autoReveal.checked, showBuyers: f.showBuyers.checked };
+      const p = { name: f.name.value, type: f.type.value, date: f.date.value, recipients, budget: f.budget.value, notes: f.notes.value, showBuyers: f.showBuyers.checked };
       const r = isNew ? await act('createEvent', p, 'Occasion created. Time to make lists!') : await act('updateEvent', Object.assign(p, { id: ev.id }), 'Saved.');
       if (r) { if (isNew) { ui.eventId = r.id; ui.tab = recipients.length && !recipients.includes(S.me.id) ? 'give' : 'mine'; render(); } closeSheet(); }
-    };
-    const rv = b.querySelector('#revealBtn');
-    if (rv) rv.onclick = async () => {
-      const amIn = ev.amRecipient;
-      if (!ev.revealed && !(await confirmSheet('Reveal now?', `Everyone, including the people receiving, will see who bought what${amIn ? ', and so will you for your own list' : ''}.`, 'Reveal'))) return;
-      if (await act('revealEvent', { id: ev.id, revealed: !ev.revealed }, ev.revealed ? 'Hidden again.' : 'Revealed! 🎉')) render();
     };
     const ar = b.querySelector('#archBtn');
     if (ar) ar.onclick = async () => { if (await act('updateEvent', { id: ev.id, archived: !ev.archived }, ev.archived ? 'Back on the list.' : 'Archived.')) { ui.eventId = ''; closeSheet(); render(); } };
@@ -598,7 +699,7 @@ function settingsSheet() {
     b.querySelectorAll('[data-member]').forEach(x => x.onclick = () => personSheet(x.dataset.member));
     const ap = b.querySelector('#addPerson');
     if (ap) ap.onclick = () => openSheet(`${head('Add a person')}<form id="apForm"><label class="f">Name<input name="name" required maxlength="40" placeholder="e.g. Dylan"></label>
-      <label class="check"><input type="checkbox" name="org"><span>Organizer<small>Can add people, create any occasion and reveal early.</small></span></label>
+      <label class="check"><input type="checkbox" name="org"><span>Organizer<small>Can add people and manage any occasion.</small></span></label>
       <div class="sheet-actions"><button class="btn primary" type="submit">Add and get their link</button></div></form>`, bb => {
       bb.querySelector('#apForm').onsubmit = async e => {
         e.preventDefault();
@@ -671,6 +772,8 @@ document.addEventListener('click', async e => {
   if (tab) { ui.tab = tab.dataset.tab; ui.person = ''; render(); window.scrollTo(0, 0); return; }
   const go = e.target.closest('[data-tab-go]');
   if (go) { ui.tab = go.dataset.tabGo; render(); return; }
+  const pg = e.target.closest('[data-person-go]');
+  if (pg) { ui.tab = 'give'; ui.person = pg.dataset.personGo; render(); window.scrollTo(0, 0); return; }
   const person = e.target.closest('[data-person]');
   if (person) { ui.person = person.dataset.person; render(); window.scrollTo(0, 0); return; }
   const a = e.target.closest('[data-act]');
@@ -685,17 +788,24 @@ document.addEventListener('click', async e => {
     case 'copyItems': copySheet(); break;
     case 'claim':
       a.disabled = true;
-      if ((it.qty || 1) > 1 && it.available > 1) { a.disabled = false; return qtySheet(it); }
-      await act('claim', { id, qty: 1 }, 'It\'s yours. Others now see it as taken.');
+      await act('claim', { id, qty: 1 }, (it.qty || 1) > 1 ? 'Got 1. Tap Mark as bought to change how many.' : 'It\'s yours. Others now see it as taken.');
       break;
-    case 'claimQty': qtySheet(it); break;
+    case 'buy': buySheet(it); break;
     case 'unclaim':
       if (it.offList || it.removed) {
         if (!(await confirmSheet('Undo?', it.offList ? 'This gift you added will be removed.' : 'They took this off their list, so it will disappear once you let it go.', 'Undo'))) return;
       }
       await act('unclaim', { id }, 'Undone. It\'s available again.');
       break;
-    case 'note': noteSheet(it); break;
+    case 'startGroup': groupSheet(it, null); break;
+    case 'manageGroup': groupSheet(it, it.groups.find(g => g.id === a.dataset.g)); break;
+    case 'joinGroup': a.disabled = true; await act('joinGroup', { id: a.dataset.g }, 'You\'re in! Your share is shown on the gift.'); break;
+    case 'leaveGroup':
+      if (await confirmSheet('Leave this group gift?', 'The cost re-splits among the others.', 'Leave', true)) act('leaveGroup', { id: a.dataset.g }, 'You left the group gift.');
+      break;
+    case 'paidMine': a.disabled = true; await act('setPaid', { id: a.dataset.g, memberId: S.me.id, paid: true }, 'Marked as paid.'); break;
+    case 'markPaid': a.disabled = true; await act('setPaid', { id: a.dataset.g, memberId: a.dataset.m, paid: true }, 'Marked as paid.'); break;
+    case 'setBudget': budgetSheet(a.dataset.r || ''); break;
     case 'newEvent': eventSheet(null); break;
   }
 });

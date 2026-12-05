@@ -4,7 +4,7 @@
 
 const CONN = 'giftly.conn';
 const CACHE = 'giftly.cache';
-const DEMO_DB = 'giftly.demo';
+const DEMO_DB = 'giftly.demo2';
 
 export function getConn() { try { return JSON.parse(localStorage.getItem(CONN)) || null; } catch { return null; } }
 export function setConn(c) { if (c) localStorage.setItem(CONN, JSON.stringify(c)); else { localStorage.removeItem(CONN); localStorage.removeItem(CACHE); } }
@@ -68,11 +68,11 @@ function seedDemo() {
   const db = { members: [
     M('chris', 'Christian', 'organizer', '#e4572e'), M('tami', 'Tami', 'organizer', '#2e86ab'), M('dylan', 'Dylan', 'member', '#7a9e4b'),
     M('jess', 'Jess', 'member', '#c03f7a'), M('mark', 'Mark', 'member', '#f2a541'), M('lynn', 'Lynn', 'member', '#6c4ab6')
-  ], events: [], items: [], claims: [] };
+  ], events: [], items: [], claims: [], shares: [], budgets: [] };
   db.events.push({ id: 'xmas', name: 'Christmas ' + xmas.slice(0, 4), type: 'christmas', date: xmas, notes: 'Gift opening at Lynn\'s, Christmas morning.', recipients: [],
-    createdBy: 'tami', autoReveal: true, showBuyers: false, budget: 75, revealed: false, revealedAt: '', archived: false, createdAt: t });
+    createdBy: 'tami', showBuyers: false, budget: 75, archived: false, createdAt: t });
   db.events.push({ id: 'dbday', name: 'Dylan\'s birthday', type: 'birthday', date: (y + 1) + '-02-14', notes: '', recipients: ['dylan'],
-    createdBy: 'dylan', autoReveal: true, showBuyers: false, budget: null, revealed: false, revealedAt: '', archived: false, createdAt: t });
+    createdBy: 'dylan', showBuyers: false, budget: null, archived: false, createdAt: t });
   const I = (id, ev, owner, name, model, price, priority, extra = {}) => db.items.push(Object.assign({ id, eventId: ev, ownerId: owner, addedBy: owner, name, model,
     description: '', price, url: '', image: '', priority, qty: 1, createdAt: t, updatedAt: t, removed: false }, extra));
   I('i1', 'xmas', 'tami', 'E-reader', 'Kobo Clara BW', 179.99, 1, { url: 'https://www.kobo.com', description: 'The black-and-white one, not colour. Any case is fine.' });
@@ -89,10 +89,19 @@ function seedDemo() {
   I('i12', 'xmas', 'lynn', 'Photo book', 'Family photos from this year', 60, 1);
   I('i13', 'dbday', 'dylan', 'Video game', 'Mario Kart World (Switch 2)', 89.99, 1);
   I('i14', 'dbday', 'dylan', 'Bluetooth speaker', 'JBL Flip 6', 129.99, 2);
-  const Cl = (item, buyer, qty = 1) => db.claims.push({ id: rid('c'), itemId: item, buyerId: buyer, qty, note: '', at: t });
-  Cl('i1', 'chris'); Cl('i2', 'dylan'); Cl('i4', 'tami'); Cl('i7', 'jess'); Cl('i11', 'tami'); Cl('i13', 'mark');
+  const Cl = (item, buyer, status = 'planned', cost = null, extra = {}) => { const c = Object.assign({ id: rid('c'), itemId: item, buyerId: buyer, qty: 1, note: '', at: t, status, cost, group: false, open: false }, extra); db.claims.push(c); return c; };
+  const Sh = (claim, who, paid = false, amount = null) => db.shares.push({ id: rid('s'), claimId: claim.id, memberId: who, amount, paid, joinedAt: t });
+  Cl('i1', 'chris', 'bought', 159.99); Cl('i2', 'dylan'); Cl('i7', 'jess', 'bought'); Cl('i11', 'tami'); Cl('i13', 'mark');
+  // Tami's group gift for Christian: the headlamp, split with Lynn and Mark, open to more
+  const g1 = Cl('i4', 'tami', 'bought', null, { group: true, open: true, cost: 129.95 });
+  Sh(g1, 'tami', true); Sh(g1, 'lynn', true); Sh(g1, 'mark');
+  // Christian's group gift for Lynn: the photo book, split with Jess
+  const g2 = Cl('i12', 'chris', 'planned', null, { group: true, open: true, cost: 60 });
+  Sh(g2, 'chris', true); Sh(g2, 'jess');
   db.items.push({ id: 'i15', eventId: 'xmas', ownerId: 'chris', addedBy: 'lynn', name: 'Race entry gift card', model: 'Running Room', description: '', price: 50, url: '', image: '',
     priority: 2, qty: 1, createdAt: t, updatedAt: t, removed: false });
   Cl('i15', 'lynn');
+  db.budgets.push({ memberId: 'chris', eventId: 'xmas', recipientId: '', amount: 400 }, { memberId: 'chris', eventId: 'xmas', recipientId: 'tami', amount: 200 },
+    { memberId: 'tami', eventId: 'xmas', recipientId: '', amount: 350 });
   return db;
 }

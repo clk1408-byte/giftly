@@ -53,14 +53,22 @@ const tami = call(key, 'addMember', { name: 'Tami' }).result;
 const ev = call(key, 'createEvent', { name: 'Christmas', type: 'christmas', date: '2026-12-25' }).result.id;
 const item = call(tami.key, 'addItem', { eventId: ev, name: 'Kindle', price: 159.99, qty: 2 }).result.id;
 r = call(key, 'claim', { id: item });
-assert.equal(r.state.items[0].myQty, 1);
+assert.equal(r.state.items[0].mine.qty, 1);
 assert.equal(r.state.items[0].available, 1);
 // round-trip through the sheet keeps types
 r = call(tami.key, 'state');
 assert.equal(r.state.items[0].price, 159.99); assert.equal(r.state.items[0].qty, 2);
 assert.ok(!('taken' in r.state.items[0]));
 assert.equal(r.state.events[0].everyone, true);
-assert.equal(r.state.events[0].autoReveal, true);
+const g = call(key, 'startGroup', { itemId: item, people: [], cost: 160 });
+assert.equal(g.ok, true, g.error);
+r = call(key, 'state');
+assert.equal(r.state.items[0].groups[0].cost, 160); assert.equal(r.state.items[0].groups[0].open, true);
+assert.equal(r.state.items[0].groups[0].people[0].paid, true);
+call(key, 'setBudget', { eventId: ev, amount: 300 });
+assert.equal(call(key, 'state').state.budgets[0].amount, 300);
+assert.ok(sheets['Group shares (spoilers)'].hidden && sheets['Budgets (private)'].hidden);
+r = call(tami.key, 'state'); assert.ok(!('groups' in r.state.items[0]));
 r = call('nope', 'state'); assert.equal(r.ok, false); assert.equal(r.code, 401);
 
 // product-page parser
