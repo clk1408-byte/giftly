@@ -192,7 +192,7 @@ var GiftCore = (function () {
   function itemFields(p, it) {
     if ('name' in p) { it.name = str(p.name, 140); if (!it.name) throw err('Give the item a name.'); }
     if ('model' in p) it.model = str(p.model, 140);
-    if ('description' in p) it.description = str(p.description, 1500);
+    if ('description' in p) it.description = str(p.description, 6000);
     if ('price' in p) it.price = num(p.price);
     if ('url' in p) it.url = cleanUrl(p.url);
     if ('image' in p) it.image = cleanUrl(p.image);

@@ -440,7 +440,7 @@ function itemSheet(it, opts = {}) {
         <button type="button" class="btn" id="unfurlBtn" style="margin-bottom:1px">Fill in</button></div>
       <label class="f">What is it?<input name="name" required maxlength="140" placeholder="e.g. Running headlamp" value="${esc(it.name || '')}"></label>
       <label class="f">Brand / model<input name="model" maxlength="140" placeholder="e.g. Petzl Swift RL" value="${esc(it.model || '')}"></label>
-      <label class="f">Details<textarea name="description" maxlength="1500" placeholder="Size, colour, where to buy, anything that helps">${esc(it.description || '')}</textarea></label>
+      <label class="f">Details<textarea name="description" maxlength="6000" placeholder="Size, colour, where to buy, anything that helps">${esc(it.description || '')}</textarea></label>
       <div class="f-row"><label class="f">Price (about)<input name="price" inputmode="decimal" placeholder="$" value="${it.price ?? ''}"></label>
         <label class="f">How many<input name="qty" type="number" min="1" max="99" value="${it.qty || 1}"></label></div>
       <label class="f">How much do you want it?</label>
