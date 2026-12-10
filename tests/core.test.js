@@ -206,3 +206,34 @@ test('copy items from an old list', () => {
 });
 
 console.log('\nAll core tests passed.');
+
+// ---- separate family groups ----
+test('occasions are only visible to the people in them', () => {
+  const { db, tami, dylan, jess, ev, c } = setup();
+  C.apply(db, 'chris', 'updateEvent', { id: ev, participants: ['chris', tami, dylan] }, c);
+  const lk = C.apply(db, 'chris', 'createEvent', { name: 'Lloyd-Kohls Christmas', type: 'christmas', date: '2026-12-25', participants: ['chris', tami, jess] }, c).id;
+  const item = C.apply(db, jess, 'addItem', { eventId: lk, name: 'Scarf' }, c).id;
+  const other = C.apply(db, dylan, 'addItem', { eventId: ev, name: 'Lego' }, c).id;
+  // Dylan sees only the first occasion, Jess only the second; Tami and Christian both.
+  assert.deepEqual(view(db, dylan).events.map(e => e.id), [ev]);
+  assert.deepEqual(view(db, jess).events.map(e => e.id), [lk]);
+  assert.equal(view(db, tami).events.length, 2);
+  assert.ok(!view(db, dylan).items.some(i => i.id === item));
+  assert.ok(!view(db, dylan).members.some(m => m.id === jess), 'people outside your groups are hidden');
+  // Outsiders can't touch it, even with the id.
+  assert.throws(() => C.apply(db, dylan, 'claim', { id: item }, c), /isn't one of yours/);
+  assert.throws(() => C.apply(db, jess, 'claim', { id: other }, c), /isn't one of yours/);
+  assert.throws(() => C.apply(db, dylan, 'addItem', { eventId: lk, name: 'x' }, c), /isn't one of yours/);
+  // Everyone in it receives by default; Dylan isn't a recipient of the second one.
+  assert.deepEqual(view(db, tami).events.find(e => e.id === lk).recipients.sort(), ['chris', tami, jess].sort());
+  C.apply(db, tami, 'claim', { id: item }, c);
+  assert.equal(view(db, 'chris').items.find(i => i.id === item).available, 0);
+});
+
+test('a member creating a group occasion is always included', () => {
+  const { db, tami, dylan, c } = setup();
+  const b = C.apply(db, dylan, 'createEvent', { name: 'Bday', type: 'birthday', recipients: [dylan], participants: [tami] }, c).id;
+  assert.ok(view(db, dylan).events.some(e => e.id === b));
+  assert.deepEqual(view(db, dylan).events.find(e => e.id === b).recipients, [dylan]);
+});
+console.log('Group tests passed.');

@@ -624,17 +624,22 @@ function occasionSheet() {
 function eventSheet(ev) {
   const isNew = !ev;
   const y = new Date().getFullYear();
-  ev = ev || { type: 'birthday', name: S.me.name + '\'s birthday', showBuyers: false, everyone: false, recipients: [S.me.id], date: '' };
-  const org = S.me.role === 'organizer';
   const active = S.members.filter(m => m.active);
+  const cur = currentEvent();
+  ev = ev || { type: 'birthday', name: S.me.name + '\'s birthday', showBuyers: false, everyone: false, recipients: [S.me.id], date: '',
+    allMembers: !cur || cur.allMembers, participants: cur ? cur.participants : [] };
+  const inIds = ev.allMembers ? active.map(m => m.id) : ev.participants;
+  const org = S.me.role === 'organizer';
   openSheet(`${head(isNew ? 'New occasion' : 'Edit occasion')}
     <form id="evForm" autocomplete="off">
       <label class="f">Kind</label>
       <div class="seg" id="typeSeg">${['christmas', 'birthday', 'other'].map(t => `<label><input type="radio" name="type" value="${t}" ${ev.type === t ? 'checked' : ''}>${EMOJI[t]} ${t === 'other' ? 'Other' : t[0].toUpperCase() + t.slice(1)}</label>`).join('')}</div>
       <label class="f">Name<input name="name" required maxlength="80" placeholder="e.g. Dylan's birthday" value="${esc(ev.name || '')}"></label>
       <label class="f">Date (gifts are opened)<input name="date" type="date" value="${esc(ev.date || '')}"></label>
+      <label class="f">Who's in this occasion? <span style="font-weight:400">(only they see it and its lists)</span></label>
+      <div class="people-picks" id="inPicks">${active.map(m => `<label><input type="checkbox" name="in" value="${m.id}" ${inIds.includes(m.id) ? 'checked' : ''}>${esc(m.name)}</label>`).join('')}</div>
       <label class="f">Who's receiving gifts?</label>
-      <div class="seg"><label><input type="radio" name="who" value="all" ${ev.everyone ? 'checked' : ''}>Everyone</label><label><input type="radio" name="who" value="some" ${ev.everyone ? '' : 'checked'}>Pick people</label></div>
+      <div class="seg"><label><input type="radio" name="who" value="all" ${ev.everyone ? 'checked' : ''}>Everyone in it</label><label><input type="radio" name="who" value="some" ${ev.everyone ? '' : 'checked'}>Pick people</label></div>
       <div class="people-picks" id="picks" ${ev.everyone ? 'hidden' : ''}>${active.map(m => `<label><input type="checkbox" name="r" value="${m.id}" ${!ev.everyone && ev.recipients.includes(m.id) ? 'checked' : ''}>${esc(m.name)}</label>`).join('')}</div>
       <label class="f">Suggested spend per person (optional, everyone sees it)<input name="budget" inputmode="decimal" placeholder="$" value="${ev.budget ?? ''}"></label>
       <label class="f">Notes for everyone (optional)<textarea name="notes" maxlength="500" placeholder="e.g. Gift opening at Grandma's, 10 am">${esc(ev.notes || '')}</textarea></label>
@@ -658,7 +663,10 @@ function eventSheet(ev) {
       e.preventDefault();
       const recipients = f.who.value === 'all' ? [] : [...f.querySelectorAll('input[name=r]:checked')].map(x => x.value);
       if (f.who.value !== 'all' && !recipients.length) return toast('Pick who is receiving gifts.');
-      const p = { name: f.name.value, type: f.type.value, date: f.date.value, recipients, budget: f.budget.value, notes: f.notes.value, showBuyers: f.showBuyers.checked };
+      let participants = [...f.querySelectorAll('input[name=in]:checked')].map(x => x.value);
+      recipients.forEach(id => { if (!participants.includes(id)) participants.push(id); });
+      if (participants.length < 2) return toast('Pick at least two people for this occasion.');
+      const p = { name: f.name.value, type: f.type.value, date: f.date.value, recipients, participants, budget: f.budget.value, notes: f.notes.value, showBuyers: f.showBuyers.checked };
       const r = isNew ? await act('createEvent', p, 'Occasion created. Time to make lists!') : await act('updateEvent', Object.assign(p, { id: ev.id }), 'Saved.');
       if (r) { if (isNew) { ui.eventId = r.id; ui.tab = recipients.length && !recipients.includes(S.me.id) ? 'give' : 'mine'; render(); } closeSheet(); }
     };

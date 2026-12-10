@@ -41,10 +41,19 @@ var GiftCore = (function () {
   function activeMembers(db) { return db.members.filter(function (m) { return m.active; }); }
   function isActive(db, id) { var m = find(db.members, id); return !!(m && m.active); }
 
-  function recipientsOf(db, ev) {
-    if (ev.recipients && ev.recipients.length) return ev.recipients.filter(function (id) { return isActive(db, id); });
+  /** Who is in an occasion (sees it, shops it). Empty list = everyone in Giftly. */
+  function participantsOf(db, ev) {
+    if (ev.participants && ev.participants.length) return ev.participants.filter(function (id) { return isActive(db, id); });
     return activeMembers(db).map(function (m) { return m.id; });
   }
+  /** Who receives gifts. Empty list = everyone in the occasion. Always a subset of the participants. */
+  function recipientsOf(db, ev) {
+    var people = participantsOf(db, ev);
+    if (ev.recipients && ev.recipients.length) return ev.recipients.filter(function (id) { return people.indexOf(id) >= 0; });
+    return people;
+  }
+  /** Organizers see every occasion so they can manage them; everyone else only their own. */
+  function canSee(db, ev, me) { return me.role === 'organizer' || participantsOf(db, ev).indexOf(me.id) >= 0; }
   function isRecipient(db, ev, memberId) { return recipientsOf(db, ev).indexOf(memberId) >= 0; }
 
   function claimsFor(db, itemId) { return db.claims.filter(function (c) { return c.itemId === itemId; }); }
@@ -80,6 +89,8 @@ var GiftCore = (function () {
     return {
       id: ev.id, name: ev.name, type: ev.type, date: ev.date, notes: ev.notes || '',
       recipients: recipientsOf(db, ev), everyone: !(ev.recipients && ev.recipients.length),
+      participants: participantsOf(db, ev), allMembers: !(ev.participants && ev.participants.length),
+      amIn: participantsOf(db, ev).indexOf(me.id) >= 0,
       createdBy: ev.createdBy, showBuyers: !!ev.showBuyers, budget: ev.budget, archived: !!ev.archived,
       past: !!(ev.date && today && ev.date < today),
       amRecipient: isRecipient(db, ev, me.id),
@@ -105,7 +116,11 @@ var GiftCore = (function () {
     norm(db);
     var me = find(db.members, meId);
     if (!me || !me.active) throw err('This link is no longer active. Ask an organizer for a new one.', 401);
-    var events = db.events.map(function (ev) { return publicEvent(db, ev, me, today); });
+    var visible = db.events.filter(function (ev) { return canSee(db, ev, me); });
+    var events = visible.map(function (ev) { return publicEvent(db, ev, me, today); });
+    // Only show people you share an occasion with (organizers see everyone).
+    var known = {}; known[me.id] = true;
+    visible.forEach(function (ev) { participantsOf(db, ev).forEach(function (id) { known[id] = true; }); });
     var evById = {}; events.forEach(function (e) { evById[e.id] = e; });
     var items = [];
 
@@ -153,7 +168,7 @@ var GiftCore = (function () {
 
     return {
       me: { id: me.id, name: me.name, color: me.color, role: me.role },
-      members: db.members.map(publicMember),
+      members: db.members.filter(function (m) { return me.role === 'organizer' || known[m.id]; }).map(publicMember),
       events: events,
       items: items,
       budgets: db.budgets.filter(function (b) { return b.memberId === me.id; }).map(function (b) { return { eventId: b.eventId, recipientId: b.recipientId || '', amount: b.amount }; }),
@@ -192,6 +207,7 @@ var GiftCore = (function () {
     if ('budget' in p) ev.budget = num(p.budget);
     if ('showBuyers' in p) ev.showBuyers = !!p.showBuyers;
     if ('date' in p) ev.date = cleanDate(p.date);
+    if ('participants' in p) ev.participants = (p.participants || []).filter(function (id) { return isActive(db, id); });
     if ('recipients' in p) ev.recipients = (p.recipients || []).filter(function (id) { return isActive(db, id); });
   }
 
@@ -231,7 +247,7 @@ var GiftCore = (function () {
 
     // --- occasions ---
     createEvent: function (db, me, p, ctx) {
-      var ev = { id: ctx.id('e'), name: '', type: 'other', date: '', notes: '', recipients: [], createdBy: me.id,
+      var ev = { id: ctx.id('e'), name: '', type: 'other', date: '', notes: '', participants: [], recipients: [], createdBy: me.id,
         showBuyers: false, budget: null, archived: false, createdAt: ctx.now };
       eventFields(db, p, ev);
       if (!ev.name) throw err('Give the occasion a name.');
@@ -451,7 +467,28 @@ var GiftCore = (function () {
     var fn = actions[action];
     if (!fn) throw err('Unknown action: ' + action);
     var me = requireMember(db, meId);
-    return fn(db, me, params || {}, ctx);
+    params = params || {};
+    // Everything that touches an occasion is limited to the people in it.
+    var ev = occasionFor(db, params);
+    if (ev && !canSee(db, ev, me)) throw err('That occasion isn\'t one of yours.', 404);
+    var out = fn(db, me, params, ctx);
+    if (action === 'createEvent' || action === 'updateEvent') {
+      var made = find(db.events, action === 'createEvent' ? out.id : params.id);
+      // Whoever makes an occasion for a group should stay able to see it.
+      if (made && made.participants && made.participants.length && !canSee(db, made, me)) made.participants.push(me.id);
+    }
+    return out;
+  }
+
+  function occasionFor(db, p) {
+    var id = p.eventId || p.toEventId;
+    if (id) return find(db.events, id);
+    if (p.itemId) { var a = find(db.items, p.itemId); return a ? find(db.events, a.eventId) : null; }
+    if (!p.id) return null;
+    var ev = find(db.events, p.id); if (ev) return ev;
+    var it = find(db.items, p.id); if (it) return find(db.events, it.eventId);
+    var c = find(db.claims, p.id); if (c) { var ci = find(db.items, c.itemId); return ci ? find(db.events, ci.eventId) : null; }
+    return null;
   }
 
   function memberByKey(db, key) {
@@ -464,7 +501,7 @@ var GiftCore = (function () {
 
   return {
     emptyDb: emptyDb, viewFor: viewFor, apply: apply, memberByKey: memberByKey, splitShares: splitShares,
-    recipientsOf: recipientsOf, COLORS: COLORS, READ_ONLY: READ_ONLY, actionNames: Object.keys(actions)
+    recipientsOf: recipientsOf, participantsOf: participantsOf, COLORS: COLORS, READ_ONLY: READ_ONLY, actionNames: Object.keys(actions)
   };
 })();
 

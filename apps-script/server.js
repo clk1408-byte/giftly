@@ -12,7 +12,7 @@ var TZ = 'America/Toronto';
 
 var TABLES = {
   members: { sheet: 'People', cols: ['id', 'name', 'key', 'role', 'active', 'color', 'createdAt'] },
-  events: { sheet: 'Occasions', cols: ['id', 'name', 'type', 'date', 'notes', 'recipients', 'createdBy', 'showBuyers', 'budget', 'archived', 'createdAt'] },
+  events: { sheet: 'Occasions', cols: ['id', 'name', 'type', 'date', 'notes', 'recipients', 'createdBy', 'showBuyers', 'budget', 'archived', 'createdAt', 'participants'] },
   items: { sheet: 'Items', cols: ['id', 'eventId', 'ownerId', 'addedBy', 'name', 'model', 'description', 'price', 'url', 'image', 'priority', 'qty', 'createdAt', 'updatedAt', 'removed', 'removedAt'] },
   claims: { sheet: 'Purchases (spoilers)', cols: ['id', 'itemId', 'buyerId', 'qty', 'note', 'at', 'status', 'cost', 'group', 'open'], hidden: true },
   shares: { sheet: 'Group shares (spoilers)', cols: ['id', 'claimId', 'memberId', 'amount', 'paid', 'joinedAt'], hidden: true },
@@ -20,7 +20,7 @@ var TABLES = {
 };
 var BOOL = { active: 1, showBuyers: 1, archived: 1, removed: 1, group: 1, open: 1, paid: 1 };
 var NUM = { price: 1, budget: 1, priority: 1, qty: 1, cost: 1, amount: 1 };
-var LIST = { recipients: 1 };
+var LIST = { recipients: 1, participants: 1 };
 
 // ---------- run once from the editor ----------
 
@@ -167,6 +167,7 @@ function save(db) {
         return v;
       });
     });
+    sh.getRange(1, 1, 1, def.cols.length).setValues([def.cols]); // keeps headers current when a column is added
     var old = sh.getLastRow() - 1;
     if (old > 0) sh.getRange(2, 1, old, def.cols.length).clearContent();
     if (rows.length) {
