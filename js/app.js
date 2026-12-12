@@ -205,11 +205,92 @@ function itemThumb(it) {
 }
 function itemMeta(it) {
   const p = PRI[it.priority || 2];
+  const link = it.url ? `<a class="linkish" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer" data-stop>View item ↗</a>` : '';
   return `<div class="meta">${it.price != null ? `<span class="price">${money(it.price)}</span>` : ''}
-    <span class="chip ${p[1]}">${p[0]}</span>${(it.qty || 1) > 1 ? `<span class="chip">Wants ${it.qty}</span>` : ''}</div>`;
+    <span class="chip ${p[1]}">${p[0]}</span>${(it.qty || 1) > 1 ? `<span class="muted small">wants ${it.qty}</span>` : ''}${link}</div>`;
 }
-function linkBtn(it) {
-  return it.url ? `<a class="btn sm" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer" data-stop>Open link ↗</a>` : '';
+function linkBtn() { return ''; }   // links now sit in the meta line as a small text link
+
+function groupBox(it, g) {
+  const org = g.organizerId === S.me.id;
+  const me = g.people.find(p => p.memberId === S.me.id);
+  const names = g.people.map(p => {
+    const who = p.memberId === S.me.id ? 'you' : esc(firstName(p.memberId));
+    return `<span class="gp ${p.paid ? 'paid' : ''}">${who} ${money(p.amount)}${p.paid && p.memberId !== g.organizerId ? ' ✓' : ''}</span>`;
+  }).join('');
+  let btns = '';
+  if (org) btns = `<button class="btn sm" data-act="manageGroup" data-id="${it.id}" data-g="${g.id}">Manage</button>`;
+  else if (me) btns = `${me.paid ? '' : `<button class="btn sm" data-act="paidMine" data-g="${g.id}">I've paid ${esc(firstName(g.organizerId))}</button>`}<button class="btn sm ghost" data-act="leaveGroup" data-g="${g.id}">Leave</button>`;
+  else if (g.open) btns = `<button class="btn sm green" data-act="joinGroup" data-g="${g.id}">Join (${money(g.cost / (g.people.length + 1))} each)</button>`;
+  return `<div class="group-box ${g.mine ? 'in' : ''}">
+    <div><b>👥 Group gift</b> <span class="muted small">by ${org ? 'you' : esc(firstName(g.organizerId))} · ${g.cost != null ? money(g.cost) : 'cost not set'} · ${g.status === 'bought' ? 'bought' : 'planned'}${g.open ? ' · open to join' : ''}</span></div>
+    <div class="gpeople">${names}</div>
+    ${btns ? `<div class="actions" style="margin-top:8px">${btns}</div>` : ''}</div>`;
+}
+
+/** Everything a shopper can do with an item, in order. The first one with primary:true becomes the main button. */
+function giveActions(it) {
+  const acts = [];
+  if (it.mine) {
+    acts.push({ act: 'buy', label: it.mine.status === 'bought' ? 'Edit purchase' : 'Mark as bought', primary: true, green: it.mine.status !== 'bought' });
+    acts.push({ act: 'startGroup', label: 'Split with others' });
+    acts.push({ act: 'unclaim', label: 'Unclaim', danger: true });
+  } else if (!myGroup(it) && it.available > 0) {
+    acts.push({ act: 'claim', label: "I'll get this", primary: true, green: true });
+    acts.push({ act: 'startGroup', label: 'Go in on it together' });
+  }
+  if ((it.offList && it.addedByMe) || it.iManage) acts.push({ act: 'editItem', label: 'Edit details' });
+  return acts;
+}
+
+function statusLine(it) {
+  const g = myGroup(it);
+  const names = it.buyers && it.buyers.length ? it.buyers.filter(c => c.buyerId !== S.me.id).map(c => firstName(c.buyerId)).join(', ') : '';
+  const extra = it.offList ? (it.addedByMe ? ' · an extra gift you added' : ' · an extra gift, not on their list') : '';
+  if (it.mine) {
+    const q = it.mine.qty > 1 ? ` (${it.mine.qty})` : '';
+    if (it.mine.status === 'bought') return ['mine', `You bought this${q}${it.mine.cost != null ? ' · paid ' + money(it.mine.cost) : ''}${extra}`];
+    return ['mine', `You're getting this${q}${extra}`];
+  }
+  if (g) return ['mine', `You're in on a group gift · your share ${money(myShare(g))}`];
+  if (it.available > 0) return ['open', (it.qty || 1) > 1 ? `Available · ${it.available} of ${it.qty} still needed` : 'Available'];
+  if (it.groups.some(x => x.open)) return ['open', 'Group gift · you can join'];
+  return ['taken', `${names ? names + ' is' : 'Someone else is'} getting this${extra}`];
+}
+
+function dismissed() { return readJSON('giftly.dismissed'); }
+
+function giveCard(it, ev) {
+  const part = myPart(it);
+  const [kind, text] = statusLine(it);
+  const taken = kind === 'taken';
+  const acts = giveActions(it);
+  const main = acts.find(a => a.primary);
+  const more = acts.filter(a => a !== main);
+  const changeKey = it.id + ':' + it.updatedAt;
+  const notes = [];
+  if (part && it.removed) notes.push(`They took this off their list after you picked it.`);
+  if (part && it.editedAfterClaim && !dismissed()[changeKey]) notes.push(`Details updated ${esc(fmtDate(String(it.updatedAt).slice(0, 10)))}. Worth a quick look. <button class="x" data-act="dismissChange" data-key="${esc(changeKey)}" aria-label="Dismiss">✕</button>`);
+  return `<div class="card item ${taken ? 'taken' : ''} ${part ? 'mineclaim' : ''}">
+    ${isNew(it) && !part ? '<span class="newdot" title="New"></span>' : ''}
+    ${itemThumb(it)}
+    <div class="grow"><div class="name">${esc(it.name)}</div>${it.model ? `<div class="model">${esc(it.model)}</div>` : ''}
+      ${it.description ? `<div class="desc">${esc(it.description)}</div>` : ''}${itemMeta(it)}
+      <div class="status-line ${kind}">${esc(text)}</div>
+      ${notes.map(n => `<div class="note-quiet">${n}</div>`).join('')}
+      ${it.mine && it.mine.note ? `<div class="desc muted">📝 ${esc(it.mine.note)}</div>` : ''}
+      ${it.groups.map(g => groupBox(it, g)).join('')}
+      ${main || more.length ? `<div class="card-actions">
+        ${main ? `<button class="btn ${main.green ? 'green' : ''}" data-act="${main.act}" data-id="${it.id}">${main.label}</button>` : ''}
+        ${more.length ? `<button class="btn more-btn" data-act="more" data-id="${it.id}" aria-label="More actions">⋯</button>` : ''}
+      </div>` : ''}</div></div>`;
+}
+
+function moreSheet(it) {
+  const acts = giveActions(it).filter(a => !a.primary);
+  openSheet(`${head(esc(it.name))}
+    <div class="card" style="overflow:hidden">${acts.map(a => `<button class="list-btn" data-act="${a.act}" data-id="${it.id}" data-from-more="1" style="${a.danger ? 'color:var(--berry);' : ''}min-height:52px">${a.label}</button>`).join('')}
+    ${it.url ? `<a class="list-btn" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer" data-stop style="min-height:52px;text-decoration:none;color:inherit">Open link ↗</a>` : ''}</div>`);
 }
 
 // ---------------- money helpers ----------------
@@ -239,7 +320,7 @@ function renderMine(ev) {
     ${itemThumb(it)}
     <div class="grow"><div class="name">${esc(it.name)}</div>${it.model ? `<div class="model">${esc(it.model)}</div>` : ''}
       ${it.description ? `<div class="desc">${esc(it.description)}</div>` : ''}${itemMeta(it)}
-      ${it.url ? `<div class="actions">${linkBtn(it)}</div>` : ''}</div></div>`).join('')}</div>`;
+      </div></div>`).join('')}</div>`;
   view.innerHTML = h;
 }
 
@@ -289,62 +370,11 @@ function renderPerson(ev, pid) {
   h += `<div class="stack">${list.map(it => giveCard(it, ev)).join('')}</div>`;
   const iManage = (m.managers || []).includes(S.me.id);
   if (iManage && !ev.archived) h = h.replace('<label class="toggle-row">', `<div class="secret" style="margin:0 0 10px"><span>🧸</span><span>You look after ${esc(m.name)}'s list. Add the things ${esc(m.name)} would like, and edit them any time.</span></div><div class="fab-row" style="margin-top:0"><button class="btn primary" data-act="addForList" data-owner="${pid}">+ Add to ${esc(m.name)}'s list</button></div><label class="toggle-row">`);
-  if (!ev.archived) h += `<div class="fab-row"><button class="btn" data-act="addOffList" data-owner="${pid}">+ Add a gift that's not on their list</button></div>
-    <p class="muted small" style="margin:0 4px">Getting ${esc(m.name)} something else, alone or as a group? Add it so others know. ${esc(m.name)} won't see it.</p>`;
+  if (!ev.archived && !iManage) h += `<div class="fab-row"><button class="btn" data-act="addOffList" data-owner="${pid}">+ I'm giving something not on the list</button></div>
+    <p class="muted small" style="margin:0 4px">Getting ${esc(m.name)} something extra, alone or as a group? Add it here so others know it's covered. ${esc(m.name)} won't see it.</p>`;
   view.innerHTML = h;
   const ht = $('#hideTaken'); if (ht) ht.onchange = e => { ui.hideTaken = e.target.checked; render(); };
   if (all.length) markSeen(ev.id, pid);
-}
-
-function groupBox(it, g) {
-  const org = g.organizerId === S.me.id;
-  const me = g.people.find(p => p.memberId === S.me.id);
-  const names = g.people.map(p => {
-    const who = p.memberId === S.me.id ? 'you' : esc(firstName(p.memberId));
-    return `<span class="gp ${p.paid ? 'paid' : ''}">${who} ${money(p.amount)}${p.paid && p.memberId !== g.organizerId ? ' ✓' : ''}</span>`;
-  }).join('');
-  let btns = '';
-  if (org) btns = `<button class="btn sm" data-act="manageGroup" data-id="${it.id}" data-g="${g.id}">Manage</button>`;
-  else if (me) btns = `${me.paid ? '' : `<button class="btn sm" data-act="paidMine" data-g="${g.id}">I've paid ${esc(firstName(g.organizerId))}</button>`}<button class="btn sm ghost" data-act="leaveGroup" data-g="${g.id}">Leave</button>`;
-  else if (g.open) btns = `<button class="btn sm green" data-act="joinGroup" data-g="${g.id}">Join (${money(g.cost / (g.people.length + 1))} each)</button>`;
-  return `<div class="group-box ${g.mine ? 'in' : ''}">
-    <div class="row" style="gap:6px;flex-wrap:wrap"><b>👥 Group gift</b>${statusChip(g.status)}<span class="muted small">by ${org ? 'you' : esc(firstName(g.organizerId))} · ${g.cost != null ? money(g.cost) : 'cost not set'}${g.open ? ' · open to join' : ''}</span></div>
-    <div class="gpeople">${names}</div>
-    ${btns ? `<div class="actions" style="margin-top:8px">${btns}</div>` : ''}</div>`;
-}
-
-function giveCard(it, ev) {
-  const part = myPart(it);
-  const taken = !part && it.available === 0 && !it.groups.some(g => g.open);
-  const names = it.buyers && it.buyers.length ? it.buyers.map(c => c.buyerId === S.me.id ? 'you' : firstName(c.buyerId)).join(', ') : '';
-  let status = '', actions = linkBtn(it);
-  if (it.offList) status += `<span class="chip gold">Not on their list${it.addedBy ? ' · added by ' + (it.addedBy === S.me.id ? 'you' : esc(firstName(it.addedBy))) : ''}</span>`;
-  if (it.mine) {
-    status += `<span class="chip green">✓ You're getting this${it.mine.qty > 1 ? ' ×' + it.mine.qty : ''}</span>${statusChip(it.mine.status)}`;
-    if (it.mine.status === 'bought' && it.mine.cost != null) status += `<span class="chip">Paid ${money(it.mine.cost)}</span>`;
-    actions += `<button class="btn sm ${it.mine.status === 'bought' ? '' : 'green'}" data-act="buy" data-id="${it.id}">${it.mine.status === 'bought' ? 'Edit purchase' : 'Mark as bought'}</button>
-      <button class="btn sm" data-act="startGroup" data-id="${it.id}">Split with others</button>
-      <button class="btn sm ghost" data-act="unclaim" data-id="${it.id}">Undo</button>`;
-  } else if (it.available > 0) {
-    if ((it.qty || 1) > 1) status += `<span class="chip">${it.available} of ${it.qty} still needed</span>`;
-    actions = `<button class="btn sm green" data-act="claim" data-id="${it.id}">I'm getting this</button><button class="btn sm" data-act="startGroup" data-id="${it.id}">Go in on it together</button>` + actions;
-  } else if (taken) {
-    status += `<span class="chip grey">Taken${names ? ' by ' + esc(names) : ''}</span>`;
-  }
-  if (part) {
-    if (it.editedAfterClaim) status += `<span class="chip berry">Changed since you picked it</span>`;
-    if (it.removed) status += `<span class="chip berry">Taken off their list after you picked it</span>`;
-  }
-  return `<div class="card item ${taken ? 'taken' : ''} ${part ? 'mineclaim' : ''} ${it.removed ? 'removed' : ''}">
-    ${isNew(it) && !part ? '<span class="newdot" title="New"></span>' : ''}
-    ${itemThumb(it)}
-    <div class="grow"><div class="name">${esc(it.name)}</div>${it.model ? `<div class="model">${esc(it.model)}</div>` : ''}
-      ${it.description ? `<div class="desc">${esc(it.description)}</div>` : ''}${itemMeta(it)}
-      ${status ? `<div class="meta">${status}</div>` : ''}
-      ${it.mine && it.mine.note ? `<div class="desc muted">📝 ${esc(it.mine.note)}</div>` : ''}
-      ${it.groups.map(g => groupBox(it, g)).join('')}
-      ${actions ? `<div class="actions">${actions}</div>` : ''}
-      ${(it.offList && it.addedByMe) || it.iManage ? `<div class="actions"><button class="btn sm ghost" data-act="editItem" data-id="${it.id}">Edit details</button></div>` : ''}</div></div>`;
 }
 
 // ---------------- Budget ----------------
@@ -793,6 +823,7 @@ document.addEventListener('click', async e => {
   if (person) { ui.person = person.dataset.person; render(); window.scrollTo(0, 0); return; }
   const a = e.target.closest('[data-act]');
   if (!a) return;
+  if (a.dataset.fromMore) closeSheet();
   const id = a.dataset.id;
   const it = id ? S.items.find(i => i.id === id) : null;
   switch (a.dataset.act) {
@@ -807,11 +838,13 @@ document.addEventListener('click', async e => {
       await act('claim', { id, qty: 1 }, (it.qty || 1) > 1 ? 'Got 1. Tap Mark as bought to change how many.' : 'It\'s yours. Others now see it as taken.');
       break;
     case 'buy': buySheet(it); break;
+    case 'more': moreSheet(it); break;
+    case 'dismissChange': { const d = dismissed(); d[a.dataset.key] = 1; localStorage.setItem('giftly.dismissed', JSON.stringify(d)); render(); break; }
     case 'unclaim':
       if (it.offList || it.removed) {
         if (!(await confirmSheet('Undo?', it.offList ? 'This gift you added will be removed.' : 'They took this off their list, so it will disappear once you let it go.', 'Undo'))) return;
       }
-      await act('unclaim', { id }, 'Undone. It\'s available again.');
+      await act('unclaim', { id }, 'Unclaimed. It\'s available again.');
       break;
     case 'startGroup': groupSheet(it, null); break;
     case 'manageGroup': groupSheet(it, it.groups.find(g => g.id === a.dataset.g)); break;

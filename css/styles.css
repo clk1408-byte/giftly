@@ -191,3 +191,15 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--plum-2); ou
 .stats { display: flex; gap: 8px; margin-top: 12px; }
 .stats > div { flex: 1; background: var(--soft); border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; }
 .stats b { font-size: 17px; font-variant-numeric: tabular-nums; }
+
+/* ---------- simplified cards ---------- */
+.linkish { font-size: 14px; font-weight: 600; color: var(--plum-2); text-decoration: none; }
+.status-line { margin-top: 8px; font-size: 14.5px; font-weight: 600; }
+.status-line.open { color: var(--ink); }
+.status-line.mine { color: var(--green); }
+.status-line.taken { color: var(--mute); font-weight: 500; }
+.note-quiet { margin-top: 6px; font-size: 13.5px; color: var(--mute); background: #f4f2f5; border-radius: 10px; padding: 7px 10px; display: flex; align-items: center; gap: 8px; }
+.note-quiet .x { margin-left: auto; background: none; border: 0; color: var(--mute); font-size: 15px; min-width: 32px; min-height: 32px; cursor: pointer; }
+.card-actions { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
+.card-actions .btn:not(.more-btn) { flex: 1; }
+.more-btn { width: 44px; min-width: 44px; padding: 0; font-size: 20px; line-height: 1; }
