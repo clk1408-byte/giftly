@@ -11,7 +11,7 @@ var APP_URL = 'https://clk1408-byte.github.io/giftly/';
 var TZ = 'America/Toronto';
 
 var TABLES = {
-  members: { sheet: 'People', cols: ['id', 'name', 'key', 'role', 'active', 'color', 'createdAt'] },
+  members: { sheet: 'People', cols: ['id', 'name', 'key', 'role', 'active', 'color', 'createdAt', 'managers'] },
   events: { sheet: 'Occasions', cols: ['id', 'name', 'type', 'date', 'notes', 'recipients', 'createdBy', 'showBuyers', 'budget', 'archived', 'createdAt', 'participants'] },
   items: { sheet: 'Items', cols: ['id', 'eventId', 'ownerId', 'addedBy', 'name', 'model', 'description', 'price', 'url', 'image', 'priority', 'qty', 'createdAt', 'updatedAt', 'removed', 'removedAt'] },
   claims: { sheet: 'Purchases (spoilers)', cols: ['id', 'itemId', 'buyerId', 'qty', 'note', 'at', 'status', 'cost', 'group', 'open'], hidden: true },
@@ -20,7 +20,7 @@ var TABLES = {
 };
 var BOOL = { active: 1, showBuyers: 1, archived: 1, removed: 1, group: 1, open: 1, paid: 1 };
 var NUM = { price: 1, budget: 1, priority: 1, qty: 1, cost: 1, amount: 1 };
-var LIST = { recipients: 1, participants: 1 };
+var LIST = { recipients: 1, participants: 1, managers: 1 };
 
 // ---------- run once from the editor ----------
 

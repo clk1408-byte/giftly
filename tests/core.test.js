@@ -237,3 +237,29 @@ test('a member creating a group occasion is always included', () => {
   assert.deepEqual(view(db, dylan).events.find(e => e.id === b).recipients, [dylan]);
 });
 console.log('Group tests passed.');
+
+test('parents can manage a young child\'s list', () => {
+  const { db, tami, dylan, jess, ev, c } = setup();
+  const kid = C.apply(db, 'chris', 'addMember', { name: 'Niko' }, c).id;
+  assert.throws(() => C.apply(db, jess, 'updateMember', { id: kid, managers: [jess] }, c), /organizer/);
+  C.apply(db, 'chris', 'updateMember', { id: kid, managers: [jess, tami] }, c);
+  const id = C.apply(db, jess, 'addItem', { eventId: ev, ownerId: kid, forList: true, name: 'Duplo' }, c).id;
+  const it = db.items.find(i => i.id === id);
+  assert.equal(it.addedBy, kid); assert.equal(db.claims.length, 0, 'not treated as a gift from the parent');
+  // It's a normal item on his list for everyone shopping.
+  const d = view(db, dylan).items.find(i => i.id === id);
+  assert.equal(d.offList, false); assert.equal(d.available, 1); assert.ok(!d.iManage);
+  assert.equal(view(db, jess).items.find(i => i.id === id).iManage, true);
+  // The other parent can edit it; others can't.
+  C.apply(db, tami, 'updateItem', { id, description: 'Size 2T' }, c);
+  assert.throws(() => C.apply(db, dylan, 'updateItem', { id, name: 'x' }, c), /Only the person/);
+  // Without forList, a parent's item is still a secret gift from them.
+  C.apply(db, jess, 'addItem', { eventId: ev, ownerId: kid, name: 'Surprise' }, c);
+  assert.equal(db.claims.length, 1);
+  // Removing a picked item hides it but keeps it for the buyer.
+  C.apply(db, dylan, 'claim', { id }, c);
+  C.apply(db, jess, 'removeItem', { id }, c);
+  assert.equal(view(db, dylan).items.find(i => i.id === id).removed, true);
+  assert.ok(!view(db, kid).items.some(i => i.id === id));
+});
+console.log('Manager tests passed.');

@@ -287,6 +287,8 @@ function renderPerson(ev, pid) {
   if (!all.length) h += `<div class="empty"><span class="em">📝</span>${esc(m.name)} hasn't added anything yet.</div>`;
   else if (!list.length) h += `<div class="empty"><span class="em">✅</span>Everything on ${esc(m.name)}'s list is taken.</div>`;
   h += `<div class="stack">${list.map(it => giveCard(it, ev)).join('')}</div>`;
+  const iManage = (m.managers || []).includes(S.me.id);
+  if (iManage && !ev.archived) h = h.replace('<label class="toggle-row">', `<div class="secret" style="margin:0 0 10px"><span>🧸</span><span>You look after ${esc(m.name)}'s list. Add the things ${esc(m.name)} would like, and edit them any time.</span></div><div class="fab-row" style="margin-top:0"><button class="btn primary" data-act="addForList" data-owner="${pid}">+ Add to ${esc(m.name)}'s list</button></div><label class="toggle-row">`);
   if (!ev.archived) h += `<div class="fab-row"><button class="btn" data-act="addOffList" data-owner="${pid}">+ Add a gift that's not on their list</button></div>
     <p class="muted small" style="margin:0 4px">Getting ${esc(m.name)} something else, alone or as a group? Add it so others know. ${esc(m.name)} won't see it.</p>`;
   view.innerHTML = h;
@@ -320,7 +322,7 @@ function giveCard(it, ev) {
   if (it.mine) {
     status += `<span class="chip green">✓ You're getting this${it.mine.qty > 1 ? ' ×' + it.mine.qty : ''}</span>${statusChip(it.mine.status)}`;
     if (it.mine.status === 'bought' && it.mine.cost != null) status += `<span class="chip">Paid ${money(it.mine.cost)}</span>`;
-    actions += `<button class="btn sm ${it.mine.status === 'bought' ? '' : 'green'}" data-act="buy" data-id="${it.id}">${it.mine.status === 'bought' ? 'Edit' : 'Mark as bought'}</button>
+    actions += `<button class="btn sm ${it.mine.status === 'bought' ? '' : 'green'}" data-act="buy" data-id="${it.id}">${it.mine.status === 'bought' ? 'Edit purchase' : 'Mark as bought'}</button>
       <button class="btn sm" data-act="startGroup" data-id="${it.id}">Split with others</button>
       <button class="btn sm ghost" data-act="unclaim" data-id="${it.id}">Undo</button>`;
   } else if (it.available > 0) {
@@ -342,7 +344,7 @@ function giveCard(it, ev) {
       ${it.mine && it.mine.note ? `<div class="desc muted">📝 ${esc(it.mine.note)}</div>` : ''}
       ${it.groups.map(g => groupBox(it, g)).join('')}
       ${actions ? `<div class="actions">${actions}</div>` : ''}
-      ${it.offList && it.addedByMe ? `<div class="actions"><button class="btn sm ghost" data-act="editItem" data-id="${it.id}">Edit details</button></div>` : ''}</div></div>`;
+      ${(it.offList && it.addedByMe) || it.iManage ? `<div class="actions"><button class="btn sm ghost" data-act="editItem" data-id="${it.id}">Edit details</button></div>` : ''}</div></div>`;
 }
 
 // ---------------- Budget ----------------
@@ -432,9 +434,10 @@ function itemSheet(it, opts = {}) {
   const isNewItem = !it;
   it = it || { priority: 2, qty: 1 };
   const owner = opts.ownerId ? member(opts.ownerId) : null;
-  const title = isNewItem ? (owner ? `Gift for ${esc(owner.name)}` : 'Add to my list') : 'Edit item';
+  const forList = !!opts.forList || !!(it && it.iManage);
+  const title = isNewItem ? (forList ? `Add to ${esc(owner.name)}'s list` : owner ? `Gift for ${esc(owner.name)}` : 'Add to my list') : 'Edit item';
   openSheet(`${head(title)}
-    ${owner ? `<div class="secret" style="margin-top:0"><span>🤫</span><span>${esc(owner.name)} won't see this. Other people shopping will see it's covered, so they don't buy the same thing.</span></div>` : ''}
+    ${owner && !forList ? `<div class="secret" style="margin-top:0"><span>🤫</span><span>${esc(owner.name)} won't see this. Other people shopping will see it's covered, so they don't buy the same thing.</span></div>` : ''}
     <form id="itemForm" autocomplete="off">
       <div class="unfurl-row"><label class="f">Link (optional)<input name="url" type="url" inputmode="url" placeholder="Paste a store link" value="${esc(it.url || '')}"></label>
         <button type="button" class="btn" id="unfurlBtn" style="margin-bottom:1px">Fill in</button></div>
@@ -475,7 +478,7 @@ function itemSheet(it, opts = {}) {
       const p = Object.fromEntries(new FormData(f));
       const btn = f.querySelector('[type=submit]'); btn.disabled = true;
       let ok;
-      if (isNewItem) ok = await act('addItem', Object.assign(p, { eventId: ev.id, ownerId: opts.ownerId || S.me.id }), owner ? 'Added. Others will see it\'s covered.' : 'Added to your list.');
+      if (isNewItem) ok = await act('addItem', Object.assign(p, { eventId: ev.id, ownerId: opts.ownerId || S.me.id, forList }), forList ? `Added to ${owner.name}'s list.` : owner ? 'Added. Others will see it\'s covered.' : 'Added to your list.');
       else ok = await act('updateItem', Object.assign(p, { id: it.id }), 'Saved.');
       btn.disabled = false;
       if (ok) closeSheet();
@@ -729,6 +732,8 @@ async function personSheet(id) {
   openSheet(`${head(esc(m.name))}
     <form id="pForm"><label class="f">Name<input name="name" maxlength="40" value="${esc(m.name)}"></label>
     <label class="check"><input type="checkbox" name="org" ${m.role === 'organizer' ? 'checked' : ''}><span>Organizer</span></label>
+    <label class="f">Who looks after ${esc(firstName(id))}'s list? <span style="font-weight:400">(for young kids: they can add and edit items on it)</span></label>
+    <div class="people-picks">${S.members.filter(x => x.active && x.id !== id).map(x => `<label><input type="checkbox" name="mgr" value="${x.id}" ${(m.managers || []).includes(x.id) ? 'checked' : ''}>${esc(x.name)}</label>`).join('')}</div>
     <div class="sheet-actions"><button class="btn primary" type="submit">Save</button></div></form>
     <h3>Their private link</h3><div class="stack">
       <button class="btn block" id="share">Send ${esc(firstName(id))} their link</button>
@@ -736,7 +741,8 @@ async function personSheet(id) {
       <button class="btn block ${m.active ? 'danger' : ''}" id="active">${m.active ? 'Remove from the group' : 'Add back to the group'}</button></div>`, b => {
     b.querySelector('#pForm').onsubmit = async e => {
       e.preventDefault();
-      if (await act('updateMember', { id, name: e.target.name.value, role: e.target.org.checked ? 'organizer' : 'member' }, 'Saved.')) settingsSheet();
+      const managers = [...e.target.querySelectorAll('input[name=mgr]:checked')].map(x => x.value);
+      if (await act('updateMember', { id, name: e.target.name.value, role: e.target.org.checked ? 'organizer' : 'member', managers }, 'Saved.')) settingsSheet();
     };
     b.querySelector('#share').onclick = async () => {
       const r = await act('memberLinks', {});
@@ -794,6 +800,7 @@ document.addEventListener('click', async e => {
     case 'addItem': itemSheet(null); break;
     case 'editItem': if (it) itemSheet(it); break;
     case 'addOffList': itemSheet(null, { ownerId: a.dataset.owner }); break;
+    case 'addForList': itemSheet(null, { ownerId: a.dataset.owner, forList: true }); break;
     case 'copyItems': copySheet(); break;
     case 'claim':
       a.disabled = true;

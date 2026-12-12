@@ -13,7 +13,7 @@ var APP_URL = 'https://clk1408-byte.github.io/giftly/';
 var TZ = 'America/Toronto';
 
 var TABLES = {
-  members: { sheet: 'People', cols: ['id', 'name', 'key', 'role', 'active', 'color', 'createdAt'] },
+  members: { sheet: 'People', cols: ['id', 'name', 'key', 'role', 'active', 'color', 'createdAt', 'managers'] },
   events: { sheet: 'Occasions', cols: ['id', 'name', 'type', 'date', 'notes', 'recipients', 'createdBy', 'showBuyers', 'budget', 'archived', 'createdAt', 'participants'] },
   items: { sheet: 'Items', cols: ['id', 'eventId', 'ownerId', 'addedBy', 'name', 'model', 'description', 'price', 'url', 'image', 'priority', 'qty', 'createdAt', 'updatedAt', 'removed', 'removedAt'] },
   claims: { sheet: 'Purchases (spoilers)', cols: ['id', 'itemId', 'buyerId', 'qty', 'note', 'at', 'status', 'cost', 'group', 'open'], hidden: true },
@@ -22,7 +22,7 @@ var TABLES = {
 };
 var BOOL = { active: 1, showBuyers: 1, archived: 1, removed: 1, group: 1, open: 1, paid: 1 };
 var NUM = { price: 1, budget: 1, priority: 1, qty: 1, cost: 1, amount: 1 };
-var LIST = { recipients: 1, participants: 1 };
+var LIST = { recipients: 1, participants: 1, managers: 1 };
 
 // ---------- run once from the editor ----------
 
@@ -325,7 +325,11 @@ var GiftCore = (function () {
     return out;
   }
 
-  function publicMember(m) { return { id: m.id, name: m.name, color: m.color, role: m.role, active: m.active }; }
+  function publicMember(m) { return { id: m.id, name: m.name, color: m.color, role: m.role, active: m.active, managers: m.managers || [] }; }
+  /** A parent can look after a young child's list: add, edit and remove items on it as if it were the child. */
+  function manages(db, meId, ownerId) { var o = find(db.members, ownerId); return !!(o && (o.managers || []).indexOf(meId) >= 0); }
+  /** May this person change this list item? (the one who added it, or someone who manages the list it's on) */
+  function canEditItem(db, me, it) { return it.addedBy === me.id || (it.addedBy === it.ownerId && manages(db, me.id, it.ownerId)); }
 
   function publicEvent(db, ev, me, today) {
     return {
@@ -394,6 +398,7 @@ var GiftCore = (function () {
       if (it.removed && !solo && !inGroup) return;   // quietly dropped from the list
       base.offList = !!offList;
       base.removed = !!it.removed;
+      if (!offList && manages(db, me.id, it.ownerId)) base.iManage = true;
       base.taken = taken(db, it.id);
       base.available = Math.max(0, base.qty - base.taken);
       base.groups = groups;
@@ -522,19 +527,21 @@ var GiftCore = (function () {
       if (ev.archived) throw err('This occasion is archived.');
       var ownerId = p.ownerId || me.id;
       if (!isRecipient(db, ev, ownerId)) throw err('That person isn\'t receiving gifts for this occasion.');
-      var it = { id: ctx.id('i'), eventId: ev.id, ownerId: ownerId, addedBy: me.id, name: '', model: '', description: '',
+      // Adding to a list you manage puts it on their list, as if they'd added it themselves.
+      var asOwner = ownerId !== me.id && p.forList && manages(db, me.id, ownerId);
+      var it = { id: ctx.id('i'), eventId: ev.id, ownerId: ownerId, addedBy: asOwner ? ownerId : me.id, name: '', model: '', description: '',
         price: null, url: '', image: '', priority: 2, qty: 1, createdAt: ctx.now, updatedAt: ctx.now, removed: false };
       itemFields(p, it);
       if (!it.name) throw err('Give the item a name.');
       db.items.push(it);
       // A gift that's not on their list is yours by definition.
-      if (ownerId !== me.id) db.claims.push({ id: ctx.id('c'), itemId: it.id, buyerId: me.id, qty: it.qty, note: str(p.note, 300),
+      if (ownerId !== me.id && !asOwner) db.claims.push({ id: ctx.id('c'), itemId: it.id, buyerId: me.id, qty: it.qty, note: str(p.note, 300),
         at: ctx.now, status: 'planned', cost: null, group: false, open: false });
       return { id: it.id };
     },
     updateItem: function (db, me, p, ctx) {
       var it = requireItem(db, p.id);
-      if (it.addedBy !== me.id) throw err('Only the person who added this item can edit it.', 403);
+      if (!canEditItem(db, me, it)) throw err('Only the person who added this item can edit it.', 403);
       var before = JSON.stringify([it.name, it.model, it.description, it.price, it.url, it.priority, it.qty]);
       itemFields(p, it);
       if (JSON.stringify([it.name, it.model, it.description, it.price, it.url, it.priority, it.qty]) !== before) it.updatedAt = ctx.now;
@@ -542,8 +549,8 @@ var GiftCore = (function () {
     },
     removeItem: function (db, me, p, ctx) {
       var it = requireItem(db, p.id);
-      if (it.addedBy !== me.id) throw err('Only the person who added this item can remove it.', 403);
-      if (claimsFor(db, it.id).length && it.ownerId === me.id) {
+      if (!canEditItem(db, me, it)) throw err('Only the person who added this item can remove it.', 403);
+      if (claimsFor(db, it.id).length && it.addedBy === it.ownerId) {
         // Someone already picked it. Hide it from the owner but keep it for the buyers,
         // and answer exactly as for a normal delete so nothing is given away.
         it.removed = true; it.removedAt = ctx.now;
@@ -682,6 +689,7 @@ var GiftCore = (function () {
       requireOrganizer(me);
       var m = find(db.members, p.id); if (!m) throw err('Not found.', 404);
       if ('name' in p) { var n = str(p.name, 40); if (n) m.name = n; }
+      if ('managers' in p) m.managers = (p.managers || []).filter(function (id) { return id !== m.id && isActive(db, id); });
       if ('role' in p || 'active' in p) {
         var role = 'role' in p ? (p.role === 'organizer' ? 'organizer' : 'member') : m.role;
         var active = 'active' in p ? !!p.active : m.active;
